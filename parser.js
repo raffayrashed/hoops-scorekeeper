@@ -83,7 +83,7 @@
   }
 
   // Words that can't be team or player names because they mean something else.
-  const STOP = new Set(['the', 'team', 'of', 'and', 'a', 'an', 'on', 'by', 'to', 'for', 'in', 'at', 'fc', 'club', 'number', 'double', 'point', 'points', 'pointer', 'oh', 'jr', 'sr']);
+  const STOP = new Set(['the', 'all', 'da', 'my', 'our', 'your', 'its', 'is', 'it', 'up', 'go', 'team', 'of', 'and', 'a', 'an', 'on', 'by', 'to', 'for', 'in', 'at', 'fc', 'club', 'number', 'double', 'point', 'points', 'pointer', 'oh', 'jr', 'sr']);
   function isReserved(w) {
     w = normalize(w);
     if (!w || STOP.has(w) || /\d/.test(w)) return true;
