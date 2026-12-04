@@ -1,0 +1,548 @@
+/* Hoops Scorekeeper — app logic */
+(() => {
+  'use strict';
+  const P = window.HoopsParser;
+  const ACT = P.ACT;
+  const LS_KEY = 'hoops-scorekeeper-v1';
+  const $ = (s, el = document) => el.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const PAD = ['P1', 'P2', 'P3', 'REB', 'AST', 'STL', 'BLK', 'TOV', 'PF'];
+  const PAD_LABEL = { P1: '+1 FT', P2: '+2', P3: '+3', REB: 'Rebound', AST: 'Assist', STL: 'Steal', BLK: 'Block', TOV: 'Turnover', PF: 'Foul', TECH: 'Technical' };
+  const COLORS = ['black', 'white', 'red', 'blue', 'green', 'yellow', 'orange', 'purple', 'pink', 'gray', 'navy', 'maroon', 'gold', 'teal', 'brown', 'silver'];
+
+  // ---------- State ----------
+  const mkTeam = (name, color) => ({ name, color, aliases: '', players: [] });
+  const defaultState = () => ({
+    teams: [mkTeam('', 'black'), mkTeam('', 'green')],
+    events: [], period: 1, started: false, nextId: 1, nextGroup: 1,
+    settings: { beep: true, mode: 'ptt' },
+  });
+  let state = load() || defaultState();
+  let storageOk = true;
+  function load() { try { return JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) { return null; } }
+  function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) { storageOk = false; } }
+
+  const teamLabel = (i) => { const t = state.teams[i]; return t ? (t.color || t.name || `Team ${i + 1}`) : '?'; };
+  // Very dark colors get lifted so they're visible on the dark background.
+  const DISPLAY = { black: '#5a5f6b', navy: '#2b4c9b', maroon: '#a03040', brown: '#8a5a32' };
+  const colorOf = (c) => { c = String(c || '').trim().toLowerCase(); return DISPLAY[c] || (c && CSS.supports('color', c) ? c : '#888'); };
+  const teamColor = (i) => colorOf(state.teams[i]?.color);
+  const periodLabel = (p) => (p <= 2 ? `H${p}` : p === 3 ? 'OT' : `OT${p - 2}`);
+  const sortNums = (a, b) => (parseInt(a, 10) - parseInt(b, 10)) || a.length - b.length || a.localeCompare(b);
+  const playerName = (ti, num) => state.teams[ti]?.players.find((p) => p.num === num)?.name || '';
+  const evText = (e) => (e.type === 'PTS' ? `+${e.pts} ${e.label}` : e.label);
+
+  function ensurePlayer(ti, num) {
+    const t = state.teams[ti];
+    if (t && !t.players.some((p) => p.num === num)) { t.players.push({ num, name: '' }); t.players.sort((a, b) => sortNums(a.num, b.num)); }
+  }
+
+  // ---------- Stats ----------
+  const blank = (num) => ({ num, pts: 0, p2: 0, p3: 0, ft: 0, REB: 0, AST: 0, STL: 0, BLK: 0, TOV: 0, PF: 0 });
+  function computeStats() {
+    const out = state.teams.map((t) => ({ score: 0, fouls: {}, players: new Map(t.players.map((p) => [p.num, blank(p.num)])) }));
+    for (const e of state.events) {
+      const ts = out[e.team]; if (!ts) continue;
+      if (!ts.players.has(e.num)) ts.players.set(e.num, blank(e.num));
+      const ps = ts.players.get(e.num);
+      if (e.type === 'PTS') {
+        ps.pts += e.pts; ts.score += e.pts;
+        if (e.pts === 3) ps.p3++; else if (e.pts === 2) ps.p2++; else ps.ft++;
+      } else ps[e.type]++;
+      if (e.type === 'PF') ts.fouls[e.period] = (ts.fouls[e.period] || 0) + 1;
+    }
+    return out;
+  }
+
+  // ---------- Events ----------
+  function addEvents(list, src, heard) {
+    const group = state.nextGroup++;
+    const ids = [];
+    for (const ev of list) {
+      ensurePlayer(ev.team, ev.num);
+      const id = state.nextId++;
+      ids.push(id);
+      state.events.push({ id, group, ts: Date.now(), period: state.period, team: ev.team, num: ev.num, act: ev.act,
+        type: ev.type, pts: ev.pts, label: ev.label, src, heard: heard || '' });
+    }
+    save(); render(ids);
+  }
+  function undoLast(n = 1) {
+    const removed = [];
+    for (let k = 0; k < n && state.events.length; k++) {
+      const g = state.events[state.events.length - 1].group;
+      removed.push(...state.events.filter((e) => e.group === g));
+      state.events = state.events.filter((e) => e.group !== g);
+    }
+    save(); render();
+    return removed;
+  }
+
+  // ---------- Feedback / sound ----------
+  let audioCtx = null;
+  function beep(ok) {
+    if (!state.settings.beep) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const play = (freq, start, dur) => {
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = ok ? 'sine' : 'square'; o.frequency.value = freq;
+        g.gain.setValueAtTime(0.0001, audioCtx.currentTime + start);
+        g.gain.exponentialRampToValueAtTime(0.25, audioCtx.currentTime + start + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + start + dur);
+        o.connect(g).connect(audioCtx.destination); o.start(audioCtx.currentTime + start); o.stop(audioCtx.currentTime + start + dur + 0.02);
+      };
+      if (ok) { play(880, 0, 0.09); play(1320, 0.1, 0.12); } else { play(220, 0, 0.18); play(180, 0.2, 0.25); }
+    } catch (e) { /* no audio */ }
+  }
+  function feedback(kind, mainHtml, subHtml) {
+    const fb = $('#feedback');
+    fb.className = kind || '';
+    fb.innerHTML = (mainHtml ? `<div class="main">${mainHtml}</div>` : '') + (subHtml ? `<div class="sub">${subHtml}</div>` : '');
+  }
+  let toastT;
+  function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800); }
+  const chip = (e) => `<span class="chip"><span class="dot" style="background:${teamColor(e.team)}"></span>${esc(teamLabel(e.team).toUpperCase())} #${esc(e.num)} · ${esc(evText(e))}${e.isNew ? ' <span class="newtag">new player</span>' : ''}</span>`;
+
+  // ---------- Command handling (voice + typed) ----------
+  function handleUtterance(alts, src) {
+    alts = alts.map((a) => String(a || '').trim()).filter(Boolean);
+    if (!alts.length) return;
+    let best = null;
+    const score = (r) => r.events.length * 10 - r.errors.length * 5 + (r.undo ? 1 : 0);
+    for (const a of alts) {
+      const r = P.parse(a, state.teams);
+      if (r.events.length && !r.errors.length) { best = r; break; }
+      if (!best || score(r) > score(best)) best = r;
+    }
+    const heard = `Heard: “${esc(best.text)}”`;
+    if (best.undo && !best.events.length) {
+      const removed = undoLast(best.undo);
+      if (removed.length) { beep(true); feedback('ok', `↶ Undid: ${removed.map(chip).join(' ')}`, heard); }
+      else { beep(false); feedback('bad', 'Nothing to undo', heard); }
+      return;
+    }
+    if (best.events.length) {
+      addEvents(best.events, src, best.text);
+      beep(true);
+      const extra = [...best.notes, ...best.errors.map((e) => `<span class="err">⚠ ${esc(e)}</span>`)].join(' · ');
+      feedback('ok', best.events.map(chip).join(' '), heard + (extra ? ' · ' + extra : ''));
+      return;
+    }
+    if (best.notes.length) { feedback('', esc(best.notes.join(' · ')), heard); return; }
+    beep(false);
+    feedback('bad', `<span class="err">✗ ${esc(best.errors[0] || "Didn't understand that")}</span>`, heard + ' — nothing recorded');
+  }
+
+  // ---------- Speech recognition ----------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, listening = false, wantListening = false, stopTimer = null;
+  function ensureRec() {
+    if (rec) return rec;
+    rec = new SR();
+    rec.lang = 'en-US';
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 5;
+    rec.onstart = () => { listening = true; updateMicUI(); };
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) handleUtterance(Array.from(r, (a) => a.transcript), 'voice');
+        else interim += r[0].transcript;
+      }
+      $('#interim').textContent = interim ? `…${interim}` : '';
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'no-speech' || e.error === 'aborted') return;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        wantListening = false;
+        feedback('bad', '<span class="err">Microphone is blocked</span>', 'Allow mic access for this page in your browser settings, then try again.');
+      } else if (e.error === 'network') {
+        feedback('bad', '<span class="err">Speech service unreachable</span>', 'Voice needs an internet connection in this browser. Check the wifi. Typing still works.');
+      } else feedback('bad', `<span class="err">Mic error: ${esc(e.error)}</span>`, '');
+    };
+    rec.onend = () => {
+      listening = false;
+      $('#interim').textContent = '';
+      if (wantListening) { try { rec.start(); } catch (err) { /* will retry on next press */ } }
+      updateMicUI();
+    };
+    return rec;
+  }
+  function startListening() {
+    if (!SR) return;
+    clearTimeout(stopTimer);
+    ensureRec();
+    wantListening = true;
+    if (!listening) { try { rec.start(); } catch (e) { /* already starting */ } }
+    updateMicUI();
+  }
+  function stopListening(delay = 0) {
+    clearTimeout(stopTimer);
+    const doStop = () => { wantListening = false; if (rec && listening) rec.stop(); updateMicUI(); };
+    if (delay) stopTimer = setTimeout(doStop, delay); else doStop();
+  }
+  function updateMicUI() {
+    const mic = $('#mic');
+    const live = wantListening;
+    mic.classList.toggle('live', live);
+    if (state.settings.mode === 'hands') mic.textContent = live ? '🔴 Listening… tap to stop' : '🎤 Tap to start listening';
+    else mic.textContent = live ? '🔴 Listening… release when done' : '🎤 Hold to talk';
+  }
+
+  function wireMic() {
+    const mic = $('#mic');
+    if (!SR) { $('#noSpeech').hidden = false; mic.disabled = true; }
+    mic.addEventListener('contextmenu', (e) => e.preventDefault());
+    mic.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (!SR) return;
+      if (state.settings.mode === 'hands') { wantListening ? stopListening() : startListening(); return; }
+      mic.setPointerCapture?.(e.pointerId);
+      startListening();
+    });
+    const release = () => { if (state.settings.mode === 'ptt' && wantListening) stopListening(500); };
+    mic.addEventListener('pointerup', release);
+    mic.addEventListener('pointercancel', release);
+
+    // Space bar = push to talk on a laptop
+    let spaceDown = false;
+    const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !typing() && !$('#game').hidden && SR && $('#sheetBg').hidden) {
+        e.preventDefault();
+        if (!spaceDown && state.settings.mode === 'ptt') { spaceDown = true; startListening(); }
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !typing()) { e.preventDefault(); $('#btnUndo').click(); }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Space' && spaceDown) { spaceDown = false; stopListening(500); }
+    });
+
+    $('#modeSeg').addEventListener('click', (e) => {
+      const m = e.target.closest('button')?.dataset.mode; if (!m) return;
+      stopListening();
+      state.settings.mode = m; save(); renderMode();
+    });
+  }
+  function renderMode() {
+    document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === state.settings.mode));
+    $('#btnSound').textContent = state.settings.beep ? '🔔 Beeps on' : '🔕 Beeps off';
+    updateMicUI();
+  }
+
+  // ---------- Rendering ----------
+  function render(freshIds = []) {
+    const setup = !state.started;
+    $('#setup').hidden = !setup;
+    $('#game').hidden = setup;
+    if (setup) { renderSetup(); return; }
+    const stats = computeStats();
+    renderScores(stats);
+    renderBoxes(stats);
+    renderLog(freshIds);
+    $('#btnPeriod').textContent = periodLabel(state.period);
+  }
+
+  function renderScores(stats) {
+    [0, 1].forEach((i) => {
+      const t = state.teams[i], s = stats[i];
+      const tf = s.fouls[state.period] || 0;
+      const el = $('#score' + i);
+      el.style.setProperty('--tc', teamColor(i));
+      el.innerHTML = `<div class="name"><b>${esc(t.color || '')}</b> ${esc(t.name || '')}</div>
+        <div class="pts">${s.score}</div>
+        <div class="tf ${tf >= 7 ? 'hot' : ''}">Team fouls ${periodLabel(state.period)}: ${tf}</div>`;
+    });
+  }
+
+  function renderBoxes(stats) {
+    const cols = [['pts', 'PTS'], ['p3', '3PM'], ['ft', 'FTM'], ['REB', 'REB'], ['AST', 'AST'], ['STL', 'STL'], ['BLK', 'BLK'], ['TOV', 'TO'], ['PF', 'PF']];
+    $('#boxes').innerHTML = state.teams.map((t, i) => {
+      const s = stats[i];
+      const rows = [...s.players.values()].sort((a, b) => sortNums(a.num, b.num));
+      const tot = blank(''); rows.forEach((r) => cols.forEach(([k]) => (tot[k] += r[k])));
+      const cell = (k, v) => {
+        let cls = k === 'pts' ? 'pts' : '';
+        if (k === 'PF' && v >= 5) cls = 'pf5'; else if (k === 'PF' && v === 4) cls = 'pf4';
+        if (!v && k !== 'pts') cls += ' zero';
+        return `<td class="${cls}">${v}</td>`;
+      };
+      const body = rows.length ? rows.map((r) => `<tr data-team="${i}" data-num="${esc(r.num)}">
+          <td class="pl">#${esc(r.num)}<small>${esc(playerName(i, r.num))}</small></td>${cols.map(([k]) => cell(k, r[k])).join('')}</tr>`).join('')
+        : `<tr><td colspan="${cols.length + 1}" class="empty">No players yet. Add them under Teams, or just start calling stats.</td></tr>`;
+      return `<div class="card" style="border-top:6px solid ${teamColor(i)}">
+        <h2><span class="dot" style="background:${teamColor(i)}"></span>${esc((t.color || '').toUpperCase())} <span style="color:var(--muted);font-weight:400">${esc(t.name)}</span>
+          <span class="sp"></span><button class="ghost" data-addplayer="${i}">+ Player</button></h2>
+        <div class="tablewrap"><table>
+          <thead><tr><th style="text-align:left">Player</th>${cols.map(([, h]) => `<th>${h}</th>`).join('')}</tr></thead>
+          <tbody>${body}</tbody>
+          <tfoot><tr><td class="pl">Team</td>${cols.map(([k]) => `<td class="${k === 'pts' ? 'pts' : ''}">${tot[k]}</td>`).join('')}</tr></tfoot>
+        </table></div></div>`;
+    }).join('');
+  }
+
+  function renderLog(freshIds) {
+    const log = $('#log');
+    if (!state.events.length) { log.innerHTML = '<li class="empty">Nothing yet. Hold the mic button and call the first play.</li>'; return; }
+    const fresh = new Set(freshIds);
+    log.innerHTML = state.events.slice().reverse().map((e) => {
+      const time = new Date(e.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      const name = playerName(e.team, e.num);
+      return `<li class="${fresh.has(e.id) ? 'fresh' : ''}">
+        <span class="dot" style="background:${teamColor(e.team)}"></span>
+        <div class="what"><b>${esc(teamLabel(e.team).toUpperCase())} #${esc(e.num)}</b>${name ? ' ' + esc(name) : ''} · ${esc(evText(e))}
+          <small>${periodLabel(e.period)} · ${time} · ${e.src === 'voice' ? '🎤 “' + esc(e.heard) + '”' : e.src === 'typed' ? '⌨ “' + esc(e.heard) + '”' : 'manual'}</small></div>
+        <button data-edit="${e.id}">Edit</button>
+        <button class="danger" data-del="${e.id}" title="Delete">✕</button></li>`;
+    }).join('');
+  }
+
+  // ---------- Setup ----------
+  function renderSetup() {
+    $('#setupTeams').innerHTML = state.teams.map((t, i) => `
+      <div class="card setup-team" style="--tc:${teamColor(i)}" data-team="${i}">
+        <h2><span class="dot" style="background:${teamColor(i)}"></span>Team ${i + 1}</h2>
+        <div class="row2">
+          <div><label>Jersey color tonight (what you'll say)</label>
+            <input data-f="color" list="colorList" value="${esc(t.color)}" placeholder="black"></div>
+          <div><label>Team name</label><input data-f="name" value="${esc(t.name)}" placeholder="Ballers"></div>
+        </div>
+        <label>Jersey numbers (with optional names). Comma or one per line</label>
+        <textarea data-f="players" placeholder="4 Mike, 10, 23 Jay, 00">${esc(t.players.map((p) => (p.name ? `${p.num} ${p.name}` : p.num)).join(', '))}</textarea>
+        <label>Other words you might say for this team (optional)</label>
+        <input data-f="aliases" value="${esc(t.aliases)}" placeholder="e.g. dark, home">
+      </div>`).join('') + `<datalist id="colorList">${COLORS.map((c) => `<option value="${c}">`).join('')}</datalist>`;
+    $('#btnStart').textContent = state.events.length ? 'Back to game' : 'Start game';
+  }
+  function parseRoster(text) {
+    const seen = new Map();
+    String(text).split(/[,\n;]+/).forEach((chunk) => {
+      const m = /^\s*#?\s*(\d{1,3})\s*(.*)$/.exec(chunk);
+      if (m) seen.set(P.normNum(m[1]), { num: P.normNum(m[1]), name: m[2].trim() });
+    });
+    return [...seen.values()].sort((a, b) => sortNums(a.num, b.num));
+  }
+  function readSetup() {
+    document.querySelectorAll('#setupTeams [data-team]').forEach((card) => {
+      const t = state.teams[+card.dataset.team];
+      t.color = card.querySelector('[data-f=color]').value.trim().toLowerCase();
+      t.name = card.querySelector('[data-f=name]').value.trim();
+      t.aliases = card.querySelector('[data-f=aliases]').value.trim();
+      t.players = parseRoster(card.querySelector('[data-f=players]').value);
+    });
+  }
+
+  // ---------- Sheets ----------
+  function openSheet(html, onClick) {
+    const bg = $('#sheetBg'), sh = $('#sheet');
+    sh.innerHTML = html;
+    bg.hidden = false;
+    sh.onclick = onClick || null;
+    const f = sh.querySelector('[autofocus]'); if (f) setTimeout(() => f.focus(), 50);
+  }
+  function closeSheet() { $('#sheetBg').hidden = true; $('#sheet').innerHTML = ''; }
+
+  function playerSheet(ti, num) {
+    const name = playerName(ti, num);
+    openSheet(`<h3><span class="dot" style="background:${teamColor(ti)}"></span>${esc(teamLabel(ti).toUpperCase())} #${esc(num)} ${esc(name)}</h3>
+      <div class="help">Tap a stat to add it.</div>
+      <div class="statpad">${PAD.map((k) => `<button data-k="${k}" class="${/^P\d$/.test(k) ? 'pts' : ''}">${PAD_LABEL[k]}</button>`).join('')}</div>
+      <label>Name</label><input id="pName" value="${esc(name)}" placeholder="optional">
+      <div class="actions"><button class="primary" data-close>Done</button><button class="danger" data-remove>Remove player</button></div>`,
+    (e) => {
+      const k = e.target.closest('[data-k]')?.dataset.k;
+      if (k) {
+        addEvents([Object.assign({ team: ti, num, act: k }, ACT[k])], 'manual');
+        beep(true); toast(`${teamLabel(ti).toUpperCase()} #${num} · ${evText(ACT[k])}`);
+        savePlayerName(); closeSheet(); return;
+      }
+      if (e.target.closest('[data-close]')) { savePlayerName(); closeSheet(); render(); }
+      if (e.target.closest('[data-remove]')) {
+        const n = state.events.filter((ev) => ev.team === ti && ev.num === num).length;
+        if (n) { toast(`#${num} has ${n} stats. Delete those in the play-by-play first.`); return; }
+        state.teams[ti].players = state.teams[ti].players.filter((p) => p.num !== num);
+        save(); closeSheet(); render();
+      }
+    });
+    function savePlayerName() {
+      const p = state.teams[ti].players.find((x) => x.num === num);
+      const v = $('#pName')?.value.trim() ?? '';
+      if (p && p.name !== v) { p.name = v; save(); }
+    }
+  }
+
+  function addPlayerSheet(ti) {
+    openSheet(`<h3><span class="dot" style="background:${teamColor(ti)}"></span>Add player to ${esc(teamLabel(ti).toUpperCase())}</h3>
+      <div class="row2"><div><label>Jersey #</label><input id="apNum" inputmode="numeric" autofocus></div>
+      <div><label>Name (optional)</label><input id="apName"></div></div>
+      <div class="actions"><button class="primary" data-ok>Add</button><button data-close>Cancel</button></div>`,
+    (e) => {
+      if (e.target.closest('[data-close]')) closeSheet();
+      if (e.target.closest('[data-ok]')) {
+        const num = P.normNum($('#apNum').value.replace(/\D/g, ''));
+        if (!num) { toast('Enter a jersey number'); return; }
+        ensurePlayer(ti, num);
+        const p = state.teams[ti].players.find((x) => x.num === num);
+        p.name = $('#apName').value.trim() || p.name;
+        save(); closeSheet(); render();
+      }
+    });
+  }
+
+  function editSheet(id) {
+    const ev = state.events.find((e) => e.id === id); if (!ev) return;
+    const types = ['P1', 'P2', 'P3', 'REB', 'AST', 'STL', 'BLK', 'TOV', 'PF', 'TECH'];
+    const periods = [...new Set([1, 2, 3, state.period, ev.period])].sort((a, b) => a - b);
+    openSheet(`<h3>Edit play</h3>
+      ${ev.heard ? `<div class="help">Heard: “${esc(ev.heard)}”</div>` : ''}
+      <div class="row2">
+        <div><label>Team</label><select id="edTeam">${state.teams.map((t, i) => `<option value="${i}" ${i === ev.team ? 'selected' : ''}>${esc(teamLabel(i))}</option>`).join('')}</select></div>
+        <div><label>Jersey #</label><input id="edNum" inputmode="numeric" value="${esc(ev.num)}"></div>
+        <div><label>Stat</label><select id="edAct">${types.map((k) => `<option value="${k}" ${k === ev.act ? 'selected' : ''}>${PAD_LABEL[k]}</option>`).join('')}</select></div>
+        <div><label>Half</label><select id="edPer">${periods.map((p) => `<option value="${p}" ${p === ev.period ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select></div>
+      </div>
+      <div class="actions"><button class="primary" data-ok>Save</button><button data-close>Cancel</button><button class="danger" data-del>Delete</button></div>`,
+    (e) => {
+      if (e.target.closest('[data-close]')) closeSheet();
+      if (e.target.closest('[data-del]')) { state.events = state.events.filter((x) => x.id !== id); save(); closeSheet(); render(); }
+      if (e.target.closest('[data-ok]')) {
+        const num = P.normNum($('#edNum').value.replace(/\D/g, ''));
+        if (!num) { toast('Enter a jersey number'); return; }
+        const act = $('#edAct').value;
+        Object.assign(ev, ACT[act], { act, team: +$('#edTeam').value, num, period: +$('#edPer').value });
+        if (ev.type !== 'PTS') delete ev.pts;
+        ensurePlayer(ev.team, num);
+        save(); closeSheet(); render([id]);
+      }
+    });
+  }
+
+  // ---------- Export ----------
+  function boxScoreText() {
+    const stats = computeStats();
+    const lines = [`${new Date().toLocaleDateString()}  FINAL`, ''];
+    lines.push(state.teams.map((t, i) => `${teamLabel(i).toUpperCase()}${t.name ? ' (' + t.name + ')' : ''} ${stats[i].score}`).join('  —  '), '');
+    const pad = (s, n) => String(s).padEnd(n);
+    state.teams.forEach((t, i) => {
+      lines.push(`${teamLabel(i).toUpperCase()}${t.name ? ' — ' + t.name : ''}`);
+      lines.push(pad('#', 5) + pad('Name', 12) + ['PTS', '3PM', 'FTM', 'REB', 'AST', 'STL', 'BLK', 'TO', 'PF'].map((h) => pad(h, 5)).join(''));
+      [...stats[i].players.values()].sort((a, b) => sortNums(a.num, b.num)).forEach((r) => {
+        lines.push(pad(r.num, 5) + pad(playerName(i, r.num).slice(0, 11), 12) + [r.pts, r.p3, r.ft, r.REB, r.AST, r.STL, r.BLK, r.TOV, r.PF].map((v) => pad(v, 5)).join(''));
+      });
+      lines.push('');
+    });
+    return lines.join('\n');
+  }
+  function boxScoreCSV() {
+    const stats = computeStats();
+    const rows = [['Team', 'Color', 'Jersey', 'Name', 'PTS', '2PM', '3PM', 'FTM', 'REB', 'AST', 'STL', 'BLK', 'TO', 'PF']];
+    state.teams.forEach((t, i) => [...stats[i].players.values()].sort((a, b) => sortNums(a.num, b.num)).forEach((r) =>
+      rows.push([t.name, t.color, r.num, playerName(i, r.num), r.pts, r.p2, r.p3, r.ft, r.REB, r.AST, r.STL, r.BLK, r.TOV, r.PF])));
+    return rows.map((r) => r.map((v) => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(',')).join('\n');
+  }
+  function exportSheet() {
+    const txt = boxScoreText();
+    openSheet(`<h3>Box score</h3>
+      <textarea id="exTxt" readonly style="min-height:260px;font-family:ui-monospace,Consolas,monospace;font-size:12px">${esc(txt)}</textarea>
+      <div class="actions"><button class="primary" data-copy>Copy text</button><button data-csv>Download CSV</button><button data-close>Close</button></div>`,
+    async (e) => {
+      if (e.target.closest('[data-close]')) closeSheet();
+      if (e.target.closest('[data-copy]')) {
+        try { await navigator.clipboard.writeText(txt); toast('Copied'); }
+        catch (err) { const ta = $('#exTxt'); ta.select(); document.execCommand?.('copy'); toast('Selected. Copy it from the box'); }
+      }
+      if (e.target.closest('[data-csv]')) {
+        const blob = new Blob([boxScoreCSV()], { type: 'text/csv' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `boxscore-${new Date().toISOString().slice(0, 10)}-${state.teams.map((t, i) => teamLabel(i)).join('-vs-')}.csv`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      }
+    });
+  }
+
+  function newGameSheet() {
+    openSheet(`<h3>Start a new game?</h3>
+      <div class="help">This clears the current score and stats. Export the box score first if you want to keep it.</div>
+      <div class="actions" style="flex-direction:column">
+        <button class="primary" data-keep>New game, keep these teams and rosters</button>
+        <button data-fresh>New game, new teams</button>
+        <button data-close>Cancel</button></div>`,
+    (e) => {
+      if (e.target.closest('[data-close]')) closeSheet();
+      if (e.target.closest('[data-keep]')) { state.events = []; state.period = 1; save(); closeSheet(); render(); feedback('', '', 'New game started.'); }
+      if (e.target.closest('[data-fresh]')) { const s = state.settings; state = defaultState(); state.settings = s; save(); closeSheet(); render(); }
+    });
+  }
+
+  // ---------- Wake lock (keep the phone screen on during a game) ----------
+  let wakeLock = null;
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator && !wakeLock && !document.hidden && state.started) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => (wakeLock = null)); } } catch (e) { /* not allowed */ }
+  }
+  document.addEventListener('visibilitychange', keepAwake);
+
+  // ---------- Wiring ----------
+  function wire() {
+    wireMic();
+    $('#btnUndo').onclick = () => {
+      const removed = undoLast(1);
+      if (removed.length) feedback('ok', `↶ Undid: ${removed.map(chip).join(' ')}`, ''); else toast('Nothing to undo');
+    };
+    $('#btnSound').onclick = () => { state.settings.beep = !state.settings.beep; save(); renderMode(); if (state.settings.beep) beep(true); };
+    $('#btnPeriod').onclick = () => {
+      openSheet(`<h3>Which half?</h3><div class="statpad">${[1, 2, 3, 4, 5].map((p) => `<button data-p="${p}" class="${p === state.period ? 'pts' : ''}">${periodLabel(p)}</button>`).join('')}</div>
+        <div class="help" style="margin-top:10px">New plays get tagged with this. Team fouls reset each half.</div>`,
+      (e) => { const p = e.target.closest('[data-p]')?.dataset.p; if (p) { state.period = +p; save(); closeSheet(); render(); } });
+    };
+    $('#cmdForm').onsubmit = (e) => {
+      e.preventDefault();
+      const v = $('#cmd').value.trim(); if (!v) return;
+      handleUtterance([v], 'typed');
+      $('#cmd').value = '';
+    };
+    $('#btnSetup').onclick = () => { if (state.started) { stopListening(); state.started = false; render(); } };
+    $('#btnStart').onclick = () => {
+      readSetup();
+      const c0 = state.teams[0].color, c1 = state.teams[1].color;
+      if (!c0 || !c1) { toast('Enter both jersey colors'); return; }
+      if (c0 === c1) { toast("Both teams can't be the same color"); return; }
+      state.started = true; save(); render(); keepAwake();
+    };
+    $('#setupTeams').addEventListener('input', (e) => {
+      if (e.target.dataset.f === 'color') {
+        const card = e.target.closest('[data-team]'); const c = e.target.value.trim();
+        const col = colorOf(c);
+        card.style.setProperty('--tc', col); card.querySelector('.dot').style.background = col;
+      }
+    });
+    $('#btnExport').onclick = exportSheet;
+    $('#btnNew').onclick = newGameSheet;
+    $('#boxes').addEventListener('click', (e) => {
+      const add = e.target.closest('[data-addplayer]');
+      if (add) { addPlayerSheet(+add.dataset.addplayer); return; }
+      const tr = e.target.closest('tr[data-num]');
+      if (tr) playerSheet(+tr.dataset.team, tr.dataset.num);
+    });
+    $('#log').addEventListener('click', (e) => {
+      const ed = e.target.closest('[data-edit]'); if (ed) { editSheet(+ed.dataset.edit); return; }
+      const del = e.target.closest('[data-del]');
+      if (del) { const id = +del.dataset.del; state.events = state.events.filter((x) => x.id !== id); save(); render(); toast('Deleted'); }
+    });
+    $('#sheetBg').addEventListener('click', (e) => { if (e.target.id === 'sheetBg') closeSheet(); });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheetBg').hidden) closeSheet(); });
+  }
+
+  wire();
+  renderMode();
+  render();
+  keepAwake();
+  save();
+  if (!storageOk) toast("Heads up: this browser won't save the game if you close the page");
+  // For testing in the console: hoops.say('black 4 three')
+  window.hoops = { say: (t) => handleUtterance([t], 'typed'), state: () => state };
+})();

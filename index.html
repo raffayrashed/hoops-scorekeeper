@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>Hoops Scorekeeper</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #181b22; --panel2: #20242d; --line: #2c313c;
+    --text: #eef1f6; --muted: #8b93a3; --ok: #3ddc84; --bad: #ff5c5c; --warn: #ffb547; --accent: #ff8a1f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 1px solid var(--line); background: var(--panel2); border-radius: 10px; padding: 8px 12px; }
+  button:active { transform: translateY(1px); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 700; }
+  button.ghost { background: transparent; }
+  button.danger { color: var(--bad); }
+  input, select, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; }
+  textarea { min-height: 90px; resize: vertical; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 10px 12px 60px; }
+  .topbar { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
+  .topbar h1 { font-size: 18px; margin: 0; flex: 1; letter-spacing: .3px; }
+  .topbar h1 span { color: var(--accent); }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(255,255,255,.35); vertical-align: middle; flex: none; }
+
+  /* Scoreboard */
+  .scoreboard { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: stretch; }
+  .team-score { background: var(--panel); border-radius: 14px; padding: 10px 12px; border-top: 6px solid var(--tc, #888); text-align: center; }
+  .team-score .name { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .team-score .name b { color: var(--text); text-transform: uppercase; }
+  .team-score .pts { font-size: 56px; font-weight: 800; line-height: 1; margin: 4px 0; font-variant-numeric: tabular-nums; }
+  .team-score .tf { font-size: 13px; color: var(--muted); }
+  .team-score .tf.hot { color: var(--warn); font-weight: 700; }
+  .period { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+  .period button { font-weight: 800; min-width: 64px; }
+  .period small { color: var(--muted); text-align: center; font-size: 11px; }
+
+  /* Mic */
+  .mic-zone { background: var(--panel); border-radius: 14px; padding: 12px; margin-top: 10px; }
+  .mic-row { display: flex; gap: 10px; align-items: stretch; }
+  #mic { flex: 1; min-height: 84px; font-size: 20px; font-weight: 800; border-radius: 14px; background: #2a2f3a;
+         user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+  #mic.live { background: var(--bad); border-color: var(--bad); color: #fff; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(255,92,92,.25); } }
+  .mic-side { display: flex; flex-direction: column; gap: 8px; width: 120px; }
+  .mic-side button { flex: 1; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 10px; }
+  .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; font-size: 14px; padding: 8px; }
+  .seg button.on { background: var(--panel2); color: var(--accent); font-weight: 700; }
+  #interim { min-height: 22px; color: var(--muted); font-style: italic; margin-top: 10px; }
+  #feedback { margin-top: 6px; min-height: 48px; border-radius: 10px; padding: 10px 12px; background: var(--bg); border-left: 5px solid var(--line); }
+  #feedback.ok { border-left-color: var(--ok); }
+  #feedback.bad { border-left-color: var(--bad); }
+  #feedback .main { font-size: 20px; font-weight: 700; }
+  #feedback .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  #feedback .err { color: var(--bad); font-size: 14px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; margin: 2px 8px 2px 0; }
+  .newtag { font-size: 11px; color: var(--warn); border: 1px solid var(--warn); border-radius: 6px; padding: 0 4px; }
+  #cmdForm { display: flex; gap: 8px; margin-top: 10px; }
+  #cmdForm button { flex: none; }
+  .warnbar { background: #3a2a10; color: var(--warn); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 14px; }
+
+  /* Box score */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border-radius: 14px; padding: 10px; overflow: hidden; }
+  .card h2 { font-size: 16px; margin: 2px 4px 8px; display: flex; align-items: center; gap: 8px; }
+  .card h2 .sp { flex: 1; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 6px; text-align: center; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  td.pl { text-align: left; font-weight: 700; }
+  td.pl small { color: var(--muted); font-weight: 400; margin-left: 4px; }
+  td.pts { font-weight: 800; color: var(--accent); }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--panel2); }
+  tfoot td { font-weight: 800; border-bottom: 0; }
+  .pf4 { color: var(--warn); font-weight: 800; }
+  .pf5 { color: #fff; background: var(--bad); border-radius: 6px; font-weight: 800; }
+  .zero { color: #4b5261; }
+
+  /* Log */
+  #log { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }
+  #log li { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+  #log li .what { flex: 1; min-width: 0; }
+  #log li .what small { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #log li button { padding: 4px 10px; font-size: 13px; }
+  #log li.fresh { animation: flash 1.2s; }
+  @keyframes flash { from { background: rgba(61,220,132,.25); } }
+  .empty { color: var(--muted); padding: 14px 4px; font-size: 14px; }
+
+  /* Setup */
+  .setup-team { border-top: 6px solid var(--tc, #888); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .help { font-size: 14px; color: var(--muted); }
+  .help code { background: var(--bg); color: var(--text); border-radius: 6px; padding: 1px 6px; }
+  .help ul { padding-left: 18px; margin: 6px 0; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+
+  /* Sheet (modal) */
+  .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; z-index: 50; }
+  .sheet-bg[hidden] { display: none; }
+  .sheet { background: var(--panel); width: 100%; max-width: 520px; border-radius: 18px 18px 0 0; padding: 16px; max-height: 90vh; overflow-y: auto; }
+  @media (min-width: 600px) { .sheet-bg { align-items: center; } .sheet { border-radius: 18px; } }
+  .sheet h3 { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  .statpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .statpad button { min-height: 58px; font-weight: 700; font-size: 16px; }
+  .statpad button.pts { color: var(--accent); }
+
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #000; border: 1px solid var(--line); padding: 10px 16px; border-radius: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 60; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <h1>🏀 Hoops <span>Scorekeeper</span></h1>
+    <button id="btnSetup" class="ghost">Teams</button>
+    <button id="btnExport" class="ghost">Export</button>
+    <button id="btnNew" class="ghost">New game</button>
+  </div>
+
+  <!-- SETUP -->
+  <section id="setup" hidden>
+    <div class="grid2" id="setupTeams"></div>
+    <div class="actions">
+      <button id="btnStart" class="primary">Start game</button>
+    </div>
+    <div class="card help" style="margin-top:14px">
+      <b style="color:var(--text)">What you can say</b>
+      <ul>
+        <li><b>Color + jersey + stat:</b> <code>black 4 three pointer</code> <code>green 23 rebound</code> <code>black 3 layup</code></li>
+        <li><b>Points:</b> three / three pointer / trey / from deep → 3 · two / layup / jumper / bucket / dunk / 2 points → 2 · free throw / foul shot / one point → 1</li>
+        <li><b>Stats:</b> rebound / board · assist / dime · steal · block · turnover / travel · foul · technical</li>
+        <li><b>Combos:</b> <code>black 4 layup assist 10</code> · <code>black 4 steal green 23 rebound</code></li>
+        <li><b>Fix mistakes:</b> <code>undo</code> or <code>scratch that</code>. Misses are ignored: <code>black 4 missed three</code></li>
+        <li>If a number is only on one team, the color is optional: <code>32 rebound</code></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- GAME -->
+  <section id="game" hidden>
+    <div class="scoreboard">
+      <div class="team-score" id="score0"></div>
+      <div class="period">
+        <button id="btnPeriod" title="Tap to change half">H1</button>
+        <small>tap to change</small>
+      </div>
+      <div class="team-score" id="score1"></div>
+    </div>
+
+    <div class="mic-zone">
+      <div id="noSpeech" class="warnbar" hidden>
+        Voice isn't supported in this browser. Use Chrome (Android/PC) or Safari (iPhone). You can still type commands or tap players below.
+      </div>
+      <div class="mic-row">
+        <button id="mic">🎤 Hold to talk</button>
+        <div class="mic-side">
+          <button id="btnUndo">↶ Undo</button>
+          <button id="btnSound">🔔 Beeps on</button>
+        </div>
+      </div>
+      <div class="seg" id="modeSeg">
+        <button data-mode="ptt">Push to talk</button>
+        <button data-mode="hands">Hands-free (always listening)</button>
+      </div>
+      <div id="interim"></div>
+      <div id="feedback"><div class="sub">Say something like “black 4 three pointer”. Space bar also works as push-to-talk on a laptop.</div></div>
+      <form id="cmdForm" autocomplete="off">
+        <input id="cmd" placeholder="Or type a command: green 23 rebound" enterkeyhint="send">
+        <button class="primary" type="submit">Add</button>
+      </form>
+    </div>
+
+    <div class="grid2" id="boxes"></div>
+
+    <div class="card" style="margin-top:10px">
+      <h2>Play-by-play <span class="sp"></span><small style="color:var(--muted);font-weight:400;font-size:12px">tap Edit to fix anything</small></h2>
+      <ol id="log"></ol>
+    </div>
+  </section>
+</div>
+
+<div class="sheet-bg" id="sheetBg" hidden><div class="sheet" id="sheet"></div></div>
+<div id="toast"></div>
+
+<script src="parser.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
