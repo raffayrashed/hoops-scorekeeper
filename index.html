@@ -60,6 +60,16 @@
   #feedback .err { color: var(--bad); font-size: 14px; }
   .chip { display: inline-flex; align-items: center; gap: 6px; margin: 2px 8px 2px 0; }
   .newtag { font-size: 11px; color: var(--warn); border: 1px solid var(--warn); border-radius: 6px; padding: 0 4px; }
+  .inline-undo { font-size: 14px; padding: 4px 10px; margin-left: 4px; vertical-align: middle; }
+  #recent { margin-top: 10px; }
+  #recent:empty { display: none; }
+  .recent-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin: 0 2px 4px; }
+  .seeall { color: var(--accent); text-decoration: none; }
+  .recent-row { display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 8px; border-radius: 10px; background: var(--bg); margin-bottom: 4px; }
+  .recent-row .what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .recent-row button { padding: 6px 10px; font-size: 13px; min-height: 40px; }
+  .recent-row .del { min-width: 48px; font-size: 18px; font-weight: 700; }
+  .recent-row.fresh { animation: flash 1.2s; }
   #cmdForm { display: flex; gap: 8px; margin-top: 10px; }
   #cmdForm button { flex: none; }
   .warnbar { background: #3a2a10; color: var(--warn); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 14px; }
@@ -138,7 +148,8 @@
         <li><b>Points:</b> three / three pointer / trey / from deep → 3 · two / layup / jumper / bucket / dunk / 2 points → 2 · free throw / foul shot / one point → 1</li>
         <li><b>Stats:</b> rebound / board · assist / dime · steal · block · turnover / travel · foul · technical</li>
         <li><b>Combos:</b> <code>black 4 layup assist 10</code> · <code>black 4 steal green 23 rebound</code></li>
-        <li><b>Fix mistakes:</b> <code>undo</code> or <code>scratch that</code>. Misses are ignored: <code>black 4 missed three</code></li>
+        <li><b>Fix mistakes:</b> <code>undo</code> or <code>scratch that</code> removes the last play. <code>remove black 4 steal</code> removes an earlier one. Or tap ✕ on any play under the mic.</li>
+        <li><b>Misses are ignored:</b> <code>black 4 missed three</code></li>
         <li>If a number is only on one team, the color is optional: <code>32 rebound</code></li>
       </ul>
     </div>
@@ -172,6 +183,7 @@
       </div>
       <div id="interim"></div>
       <div id="feedback"><div class="sub">Say something like “black 4 three pointer”. Space bar also works as push-to-talk on a laptop.</div></div>
+      <div id="recent"></div>
       <form id="cmdForm" autocomplete="off">
         <input id="cmd" placeholder="Or type a command: green 23 rebound" enterkeyhint="send">
         <button class="primary" type="submit">Add</button>
@@ -180,7 +192,7 @@
 
     <div class="grid2" id="boxes"></div>
 
-    <div class="card" style="margin-top:10px">
+    <div class="card" id="logCard" style="margin-top:10px">
       <h2>Play-by-play <span class="sp"></span><small style="color:var(--muted);font-weight:400;font-size:12px">tap Edit to fix anything</small></h2>
       <ol id="log"></ol>
     </div>

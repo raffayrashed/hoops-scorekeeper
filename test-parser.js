@@ -66,6 +66,13 @@ const cases = [
   // undo
   ['undo', 'UNDO'],
   ['scratch that', 'UNDO'],
+  ['delete that', 'UNDO'],
+  ['cancel', 'UNDO'],
+  // remove a specific earlier play
+  ['remove black 4 steal', 'RM B#4:STL'],
+  ['delete green 23 rebound', 'RM G#23:REB'],
+  ['take away black 4 three', 'RM B#4:P3'],
+  ['remove black 4 layup assist 10', 'RM B#4:P2, B#10:AST'],
   // junk
   ['black', 'ERR'],
   ['black 4', 'ERR'],
@@ -82,7 +89,7 @@ let pass = 0, fail = 0;
 for (const [input, want] of cases) {
   const r = parse(input, teams);
   let got;
-  if (r.events.length) got = r.events.map((e) => `${letter[e.team]}#${e.num}:${e.act}`).join(', ');
+  if (r.events.length) got = (r.remove ? 'RM ' : '') + r.events.map((e) => `${letter[e.team]}#${e.num}:${e.act}`).join(', ');
   else if (r.undo) got = 'UNDO';
   else if (r.errors.length) got = 'ERR';
   else got = 'NONE';

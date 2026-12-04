@@ -122,11 +122,27 @@
       else { beep(false); feedback('bad', 'Nothing to undo', heard); }
       return;
     }
+    if (best.remove && best.events.length) {
+      const removed = [], missing = [];
+      for (const want of best.events) {
+        // most recent play matching team + number + stat
+        const hit = state.events.slice().reverse().find((e) => e.team === want.team && e.num === want.num && e.act === want.act && !removed.includes(e));
+        if (hit) removed.push(hit); else missing.push(want);
+      }
+      if (removed.length) {
+        state.events = state.events.filter((e) => !removed.includes(e));
+        save(); render(); beep(true);
+      } else beep(false);
+      feedback(removed.length ? 'ok' : 'bad',
+        removed.length ? `🗑 Removed: ${removed.map(chip).join(' ')}` : '<span class="err">✗ No matching play to remove</span>',
+        heard + (missing.length ? ` · <span class="err">not found: ${missing.map((m) => esc(`${teamLabel(m.team)} #${m.num} ${evText(m)}`)).join(', ')}</span>` : ''));
+      return;
+    }
     if (best.events.length) {
       addEvents(best.events, src, best.text);
       beep(true);
       const extra = [...best.notes, ...best.errors.map((e) => `<span class="err">⚠ ${esc(e)}</span>`)].join(' · ');
-      feedback('ok', best.events.map(chip).join(' '), heard + (extra ? ' · ' + extra : ''));
+      feedback('ok', best.events.map(chip).join(' ') + ' <button class="inline-undo" data-undo>↶ Undo</button>', heard + (extra ? ' · ' + extra : ''));
       return;
     }
     if (best.notes.length) { feedback('', esc(best.notes.join(' · ')), heard); return; }
@@ -243,6 +259,7 @@
     renderScores(stats);
     renderBoxes(stats);
     renderLog(freshIds);
+    renderRecent(freshIds);
     $('#btnPeriod').textContent = periodLabel(state.period);
   }
 
@@ -298,6 +315,26 @@
         <button data-edit="${e.id}">Edit</button>
         <button class="danger" data-del="${e.id}" title="Delete">✕</button></li>`;
     }).join('');
+  }
+
+  function renderRecent(freshIds) {
+    const el = $('#recent');
+    const last = state.events.slice(-5).reverse();
+    if (!last.length) { el.innerHTML = ''; return; }
+    const fresh = new Set(freshIds);
+    el.innerHTML = `<div class="recent-head">Recent plays <a href="#logCard" class="seeall">See all ${state.events.length} ↓</a></div>` +
+      last.map((e) => `<div class="recent-row ${fresh.has(e.id) ? 'fresh' : ''}">
+        <span class="dot" style="background:${teamColor(e.team)}"></span>
+        <span class="what"><b>${esc(teamLabel(e.team).toUpperCase())} #${esc(e.num)}</b> ${esc(evText(e))}</span>
+        <button data-edit="${e.id}">Edit</button>
+        <button class="danger del" data-del="${e.id}" aria-label="Delete this play">✕</button></div>`).join('');
+  }
+
+  function deleteEvent(id) {
+    const ev = state.events.find((x) => x.id === id); if (!ev) return;
+    state.events = state.events.filter((x) => x.id !== id);
+    save(); render();
+    toast(`Deleted ${teamLabel(ev.team).toUpperCase()} #${ev.num} ${evText(ev)}`);
   }
 
   // ---------- Setup ----------
@@ -528,11 +565,13 @@
       const tr = e.target.closest('tr[data-num]');
       if (tr) playerSheet(+tr.dataset.team, tr.dataset.num);
     });
-    $('#log').addEventListener('click', (e) => {
+    const playClicks = (e) => {
       const ed = e.target.closest('[data-edit]'); if (ed) { editSheet(+ed.dataset.edit); return; }
-      const del = e.target.closest('[data-del]');
-      if (del) { const id = +del.dataset.del; state.events = state.events.filter((x) => x.id !== id); save(); render(); toast('Deleted'); }
-    });
+      const del = e.target.closest('[data-del]'); if (del) deleteEvent(+del.dataset.del);
+    };
+    $('#log').addEventListener('click', playClicks);
+    $('#recent').addEventListener('click', playClicks);
+    $('#feedback').addEventListener('click', (e) => { if (e.target.closest('[data-undo]')) $('#btnUndo').click(); });
     $('#sheetBg').addEventListener('click', (e) => { if (e.target.id === 'sheetBg') closeSheet(); });
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheetBg').hidden) closeSheet(); });
   }

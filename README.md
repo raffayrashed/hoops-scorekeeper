@@ -9,7 +9,7 @@ Open the GitHub Pages link on your phone (Chrome on Android, Safari on iPhone) a
 
 1. **Teams:** enter each team's jersey color for the night, the team name and the jersey numbers (names optional).
 2. **Call plays:** hold the mic button (or use hands-free mode) and say *color + number + stat*.
-3. **Fix things:** say "undo" / "scratch that", tap a player to add stats by hand, or edit any play in the play-by-play.
+3. **Fix things:** say "undo" / "scratch that" for the last play, or "remove black 4 steal" for an earlier one. The last 5 plays sit right under the mic with a ✕ to delete. You can also tap a player to add stats by hand, or edit any play in the full play-by-play.
 4. **Export:** copy the box score or download a CSV at the end of the night.
 
 A high beep means the play was recorded. A low buzz means it didn't understand.

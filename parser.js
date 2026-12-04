@@ -43,6 +43,7 @@
   // so later rules can never match inside them.
   const RULES = [
     [/\b(scratch that|undo( that| last( one)?)?|delete (that|last|the last one)|cancel( that)?|never ?mind|take (that|it) back)\b/g, ' UNDO '],
+    [/\b(remove|delete|erase|take away|take off|get rid of)\b/g, ' REMOVE '],
     [/\b(missed|misses|miss|airball|air ball|airballed|bricked|brick|no good)\b/g, ' MISS '],
     [/\band (one|1|won)\b/g, ' '],
     [/\b(free ?throws?|foul shots?|freebies?|ft|charity stripe)\b/g, ' ACT_P1 '],
@@ -122,6 +123,7 @@
       if ((m = /^ACT_([A-Z0-9]+)$/.exec(x))) { out.push({ k: 'act', v: m[1] }); continue; }
       if (x === 'UNDO') { out.push({ k: 'undo' }); continue; }
       if (x === 'MISS') { out.push({ k: 'miss' }); continue; }
+      if (x === 'REMOVE') { out.push({ k: 'remove' }); continue; }
       if (x === 'double' && (nx === 'zero' || nx === 'oh' || nx === 'o' || nx === '0')) { out.push({ k: 'num', v: '00' }); i++; continue; }
       if (x === 'zero' && nx === 'zero') { out.push({ k: 'num', v: '00' }); i++; continue; }
       if (/^\d+$/.test(x)) { out.push({ k: 'num', v: normNum(x) }); continue; }
@@ -192,6 +194,8 @@
     s = applyRules(replaceTeams(s, teams));
     const toks = tokenize(s);
     res.undo = toks.filter((t) => t.k === 'undo').length;
+    // "remove black 4 steal": the events found are ones to delete, not add.
+    res.remove = toks.some((t) => t.k === 'remove');
 
     // Split into segments at each team word.
     const segs = [];
@@ -224,7 +228,7 @@
 
     for (const sg of segs) {
       if (sg.skip) continue;
-      const meaningful = sg.toks.filter((t) => t.k !== 'undo');
+      const meaningful = sg.toks.filter((t) => t.k !== 'undo' && t.k !== 'remove');
       if (sg.team === null && meaningful.length === 0) continue;
       const r = parseSegment(sg.toks);
       const teamName = sg.team !== null ? (teams[sg.team].color || teams[sg.team].name) : '';
