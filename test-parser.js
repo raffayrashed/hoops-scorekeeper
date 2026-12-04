@@ -144,6 +144,21 @@ cases.push(
   ['chris brown layup assist chris paul', 'G#1:P2, B#12:AST', twins],
   ['mike jones layup assist mike smith', 'B#4:P2, B#8:AST', twins],
 );
+// Team name instead of color, combined with player names
+const tn = [
+  { name: 'Ballers', color: 'black', players: [{ num: '4', name: 'Mike Jones' }, { num: '10', name: 'Jay' }] },
+  { name: 'Splash Bros', color: 'green', players: [{ num: '9', name: 'Mike Davis' }, { num: '5', name: 'Dre' }] },
+];
+cases.push(
+  ['ballers mike rebound', 'B#4:REB', tn],
+  ['mike ballers rebound', 'B#4:REB', tn],
+  ['rebound mike ballers', 'B#4:REB', tn],
+  ['splash bros mike three', 'G#9:P3', tn],
+  ['splash mike three', 'G#9:P3', tn],
+  ['ballers 10 steal', 'B#10:STL', tn],
+  ['steal 10 ballers', 'B#10:STL', tn],
+  ['ballers jay layup splash bros dre rebound', 'B#10:P2, G#5:REB', tn],
+);
 
 const letter = ['B', 'G'];
 let pass = 0, fail = 0;
