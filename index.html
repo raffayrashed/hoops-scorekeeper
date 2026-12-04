@@ -110,6 +110,11 @@
   .help { font-size: 14px; color: var(--muted); }
   .help code { background: var(--bg); color: var(--text); border-radius: 6px; padding: 1px 6px; }
   .help ul { padding-left: 18px; margin: 6px 0; }
+  .voicecheck { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.6; }
+  .voicecheck small { color: #5d6575; }
+  .vc-ok { color: var(--ok); font-weight: 600; }
+  .vc-warn { color: var(--warn); font-weight: 600; }
+  .vc-bad { color: var(--bad); font-weight: 600; }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
 
   /* Sheet (modal) */
@@ -144,7 +149,9 @@
     <div class="card help" style="margin-top:14px">
       <b style="color:var(--text)">What you can say</b>
       <ul>
-        <li><b>Color + jersey + stat:</b> <code>black 4 three pointer</code> <code>green 23 rebound</code> <code>black 3 layup</code></li>
+        <li><b>Color + jersey + stat, in any order:</b> <code>black 4 three pointer</code> <code>rebound 23 green</code> <code>4 black steal</code></li>
+        <li><b>Or use names:</b> <code>Mike layup</code> <code>rebound Jay</code> <code>Mike layup assist Jay</code>. If two players share a name, add the color: <code>black Mike steal</code></li>
+        <li><b>Team names work too:</b> <code>Ballers 4 steal</code>, or just one word of it: <code>Splash 11 three</code></li>
         <li><b>Points:</b> three / three pointer / trey / from deep → 3 · two / layup / jumper / bucket / dunk / 2 points → 2 · free throw / foul shot / one point → 1</li>
         <li><b>Stats:</b> rebound / board · assist / dime · steal · block · turnover / travel · foul · technical</li>
         <li><b>Combos:</b> <code>black 4 layup assist 10</code> · <code>black 4 steal green 23 rebound</code></li>

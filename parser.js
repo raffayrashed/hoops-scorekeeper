@@ -82,27 +82,72 @@
     return n.replace(/^0+/, '');
   }
 
+  // Words that can't be team or player names because they mean something else.
+  const STOP = new Set(['the', 'team', 'of', 'and', 'a', 'an', 'on', 'by', 'to', 'for', 'in', 'at', 'fc', 'club', 'number', 'double', 'point', 'points', 'pointer', 'oh', 'jr', 'sr']);
+  function isReserved(w) {
+    w = normalize(w);
+    if (!w || STOP.has(w) || /\d/.test(w)) return true;
+    if (w.split(' ').some((x) => x in UNITS || x in TENS || x in HOMO)) return true;
+    return /[A-Z]/.test(applyRules(' ' + w + ' '));
+  }
+
   function teamKeywords(teams) {
-    const list = [];
+    const strong = new Map(); // keyword -> Set(team index)
+    const weak = new Map();
+    const add = (map, w, i) => { w = normalize(w); if (!w) return; if (!map.has(w)) map.set(w, new Set()); map.get(w).add(i); };
     teams.forEach((t, i) => {
-      const words = new Set();
-      const add = (w) => { w = normalize(w); if (w) words.add(w); };
-      add(t.color);
-      add(t.name);
-      String(t.aliases || '').split(/[,\n]/).forEach(add);
-      const c = normalize(t.color);
-      (COLOR_HOMOPHONES[c] || []).forEach(add);
-      words.forEach((w) => list.push({ kw: w, i }));
+      add(strong, t.color, i);
+      add(strong, t.name, i);
+      String(t.aliases || '').split(/[,\n]/).forEach((w) => add(strong, w, i));
+      (COLOR_HOMOPHONES[normalize(t.color)] || []).forEach((w) => add(strong, w, i));
     });
-    // Longest first so "light blue" wins over "blue".
-    list.sort((a, b) => b.kw.length - a.kw.length);
+    // Single words of a team name ("splash" for "Splash Bros"), when unambiguous.
+    teams.forEach((t, i) => normalize(t.name).split(' ').forEach((w) => {
+      if (w.length >= 3 && !strong.has(w) && !isReserved(w)) add(weak, w, i);
+    }));
+    const list = [];
+    for (const [kw, set] of [...strong, ...weak]) if (set.size === 1) list.push({ kw, i: [...set][0] });
+    list.sort((a, b) => b.kw.length - a.kw.length); // "light blue" before "blue"
     return list;
   }
 
-  function replaceTeams(s, teams) {
-    for (const { kw, i } of teamKeywords(teams)) {
+  // Player names from the roster. "Mike Jones/MJ" -> "mike jones", "mike", "jones", "mj".
+  function playerKeywords(teams, teamKws) {
+    const taken = new Set(teamKws.map((k) => k.kw));
+    const map = new Map(); // keyword -> [{team, num, name}]
+    teams.forEach((t, ti) => (t.players || []).forEach((p) => {
+      if (!p.name) return;
+      const variants = new Set();
+      String(p.name).split('/').forEach((full) => {
+        const n = normalize(full); if (!n) return;
+        variants.add(n);
+        n.split(' ').forEach((w) => { if (w.length >= 2) variants.add(w); });
+      });
+      for (const v of variants) {
+        if (isReserved(v) || taken.has(v)) continue;
+        if (!map.has(v)) map.set(v, []);
+        const list = map.get(v);
+        if (!list.some((c) => c.team === ti && c.num === p.num)) list.push({ team: ti, num: p.num, name: displayName(p.name) });
+      }
+    }));
+    return [...map].map(([kw, cands]) => ({ kw, cands })).sort((a, b) => b.kw.length - a.kw.length);
+  }
+  const displayName = (n) => String(n || '').split('/')[0].trim();
+
+  function replaceTeams(s, teams, kws) {
+    for (const { kw, i } of kws) {
       const re = new RegExp('\\b' + escapeRe(kw) + '(s)?\\b', 'g');
       s = s.replace(re, (m) => ' TEAM' + i + (/^blacks?$/.test(m) ? 'B' : '') + ' ');
+    }
+    return s;
+  }
+
+  function replacePlayers(s, pkws, table) {
+    for (const { kw, cands } of pkws) {
+      const re = new RegExp('\\b' + escapeRe(kw) + '(s)?\\b', 'g');
+      if (!re.test(s)) continue;
+      const idx = table.push({ kw, cands }) - 1;
+      s = s.replace(re, ' PLR' + idx + ' ');
     }
     return s;
   }
@@ -112,7 +157,7 @@
     return s;
   }
 
-  function tokenize(s) {
+  function tokenize(s, table) {
     const w = s.split(' ').filter(Boolean);
     const out = [];
     for (let i = 0; i < w.length; i++) {
@@ -120,6 +165,7 @@
       const nx = w[i + 1];
       let m;
       if ((m = /^TEAM(\d+)(B?)$/.exec(x))) { out.push({ k: 'team', v: +m[1], black: !!m[2] }); continue; }
+      if ((m = /^PLR(\d+)$/.exec(x))) { const p = table[+m[1]]; out.push({ k: 'num', v: p.cands[0].num, cands: p.cands, said: p.kw }); continue; }
       if ((m = /^ACT_([A-Z0-9]+)$/.exec(x))) { out.push({ k: 'act', v: m[1] }); continue; }
       if (x === 'UNDO') { out.push({ k: 'undo' }); continue; }
       if (x === 'MISS') { out.push({ k: 'miss' }); continue; }
@@ -141,40 +187,43 @@
     return out;
   }
 
-  // Parse one team segment: [num | act | miss | ...] tokens after a team word.
+  // Parse one segment's tokens. A "player" is {v: jersey, cands?: [{team,num}], said?}.
   function parseSegment(toks) {
     const r = { jersey: null, events: [], miss: false, pending: [] };
     let cur = null;
-    let lastAct = -1; // index of the event created by the immediately preceding action token
-    const setJersey = (v) => {
-      r.jersey = v; cur = v;
-      r.pending.forEach((a) => r.events.push({ num: cur, act: a }));
+    let lastAct = -1; // event made by the immediately preceding action token
+    const asPlayer = (x) => ({ v: x.v, cands: x.cands, said: x.said });
+    const push = (pl, act) => r.events.push({ num: pl.v, cands: pl.cands, said: pl.said, act });
+    const setJersey = (pl) => {
+      r.jersey = pl; cur = pl;
+      r.pending.forEach((a) => push(cur, a));
       r.pending = [];
     };
     for (let i = 0; i < toks.length; i++) {
       const x = toks[i];
       const nx = toks[i + 1];
       if (x.k === 'miss') { r.miss = true; lastAct = -1; continue; }
-      if (x.k === 'undo' || x.k === 'points') { lastAct = -1; continue; }
+      if (x.k === 'undo' || x.k === 'remove' || x.k === 'points') { lastAct = -1; continue; }
       if (x.k === 'homo' && r.jersey !== null) continue; // filler "for"/"to"
       if (x.k === 'num' || x.k === 'homo') {
         const v = x.v;
-        if (nx && nx.k === 'points') {
+        const isName = !!x.cands;
+        if (!isName && nx && nx.k === 'points') {
           // "3 2 points" heard as "32 points": last digit is the points
           if (r.jersey === null) {
-            if (v.length >= 2 && /[123]$/.test(v)) { setJersey(normNum(v.slice(0, -1))); r.events.push({ num: cur, act: 'P' + v.slice(-1) }); }
-            else setJersey(v);
-          } else if (/^[123]$/.test(v)) r.events.push({ num: cur, act: 'P' + v });
+            if (v.length >= 2 && /[123]$/.test(v)) { setJersey({ v: normNum(v.slice(0, -1)) }); push(cur, 'P' + v.slice(-1)); }
+            else setJersey({ v });
+          } else if (/^[123]$/.test(v)) push(cur, 'P' + v);
           i++; lastAct = -1; continue;
         }
-        if (r.jersey === null) { setJersey(v); lastAct = -1; continue; }
-        if (r.events.length === 0 && /^[123]$/.test(v)) { r.events.push({ num: cur, act: 'P' + v }); lastAct = -1; continue; }
-        if (lastAct > 0) { r.events[lastAct].num = v; lastAct = -1; continue; } // "layup assist 10"
-        cur = v; lastAct = -1; continue; // "steal, 10 rebound"
+        if (r.jersey === null) { setJersey(asPlayer(x)); lastAct = -1; continue; }
+        if (!isName && r.events.length === 0 && r.pending.length === 0 && /^[123]$/.test(v)) { push(cur, 'P' + v); lastAct = -1; continue; }
+        if (lastAct > 0) { Object.assign(r.events[lastAct], { num: v, cands: x.cands, said: x.said }); lastAct = -1; continue; } // "layup assist 10"
+        cur = asPlayer(x); lastAct = -1; continue; // "steal, 10 rebound"
       }
       if (x.k === 'act') {
         if (r.jersey === null) { r.pending.push(x.v); continue; }
-        r.events.push({ num: cur, act: x.v });
+        push(cur, x.v);
         lastAct = r.events.length - 1;
       }
     }
@@ -182,17 +231,22 @@
   }
 
   const hasNum = (toks) => toks.some((t) => t.k === 'num' || t.k === 'homo');
+  const hasAct = (toks) => toks.some((t) => t.k === 'act');
 
   /**
-   * parse(text, teams) -> { text, events: [{team, num, type, pts?, label, act, isNew}], errors: [], notes: [], undo }
+   * parse(text, teams) -> { text, events: [{team, num, type, pts?, label, act, isNew}], errors, notes, undo, remove }
    * teams: [{ name, color, aliases, players: [{num, name}] }]
    */
   function parse(text, teams) {
-    const res = { text: String(text || '').trim(), events: [], errors: [], notes: [], undo: 0 };
+    const res = { text: String(text || '').trim(), events: [], errors: [], notes: [], undo: 0, remove: false };
     let s = normalize(text);
     if (!s) { res.errors.push('Nothing heard'); return res; }
-    s = applyRules(replaceTeams(s, teams));
-    const toks = tokenize(s);
+    const tkws = teamKeywords(teams);
+    const table = [];
+    // Nobody's wearing black tonight? Then "black" is a misheard "block".
+    if (!tkws.some((k) => k.kw === 'black')) s = s.replace(/\bblacks?\b/g, 'block');
+    s = applyRules(replacePlayers(replaceTeams(s, teams, tkws), playerKeywords(teams, tkws), table));
+    const toks = tokenize(s, table);
     res.undo = toks.filter((t) => t.k === 'undo').length;
     // "remove black 4 steal": the events found are ones to delete, not add.
     res.remove = toks.some((t) => t.k === 'remove');
@@ -208,53 +262,88 @@
     }
     if (cur.team !== null || cur.toks.length) segs.push(cur);
 
-    // "foul on black 4": actions before a team carry into the next segment.
+    // "foul on black 4" / "rebound white 4": actions before a team carry into the next segment.
     for (let i = 0; i < segs.length - 1; i++) {
       const sg = segs[i];
-      if (sg.team === null && !hasNum(sg.toks) && sg.toks.some((t) => t.k === 'act')) {
+      if (sg.team === null && !hasNum(sg.toks) && hasAct(sg.toks)) {
         segs[i + 1].toks = sg.toks.filter((t) => t.k === 'act' || t.k === 'miss').concat(segs[i + 1].toks);
         sg.toks = [];
+      }
+    }
+
+    // "rebound 4 white" / "4 white rebound": the team word came after the number.
+    for (let i = 1; i < segs.length; i++) {
+      const sg = segs[i], prev = segs[i - 1];
+      if (sg.skip || prev.skip) continue;
+      if (sg.team !== null && !hasNum(sg.toks) && prev.team === null && hasNum(prev.toks)) {
+        prev.team = sg.team;
+        prev.toks = prev.toks.concat(sg.toks);
+        sg.skip = true;
       }
     }
 
     // "green 23 black" -> the speech engine heard "block" as "black".
     for (let i = 1; i < segs.length; i++) {
       const sg = segs[i], prev = segs[i - 1];
-      if (sg.black && sg.toks.length === 0 && hasNum(prev.toks) && !prev.toks.some((t) => t.k === 'act')) {
+      if (sg.skip || prev.skip) continue;
+      if (sg.black && sg.toks.length === 0 && prev.team !== null && hasNum(prev.toks) && !hasAct(prev.toks)) {
         prev.toks.push({ k: 'act', v: 'BLK' });
         sg.skip = true;
       }
     }
 
+    const tname = (i) => teams[i].color || teams[i].name;
+    const err = (m) => { if (!res.errors.includes(m)) res.errors.push(m); };
     for (const sg of segs) {
       if (sg.skip) continue;
       const meaningful = sg.toks.filter((t) => t.k !== 'undo' && t.k !== 'remove');
       if (sg.team === null && meaningful.length === 0) continue;
       const r = parseSegment(sg.toks);
-      const teamName = sg.team !== null ? (teams[sg.team].color || teams[sg.team].name) : '';
       if (r.jersey === null) {
-        if (sg.team !== null || r.pending.length) res.errors.push(`Didn't catch a jersey number${teamName ? ' for ' + teamName : ''}`);
+        if (sg.team !== null || r.pending.length) err(`Didn't catch a jersey number or name${sg.team !== null ? ' for ' + tname(sg.team) : ''}`);
         continue;
       }
-      let team = sg.team;
-      if (team === null) {
-        const owners = teams.map((t, i) => (t.players || []).some((p) => p.num === r.jersey) ? i : -1).filter((i) => i >= 0);
-        if (owners.length === 1) team = owners[0];
-        else { res.errors.push(`Which team is #${r.jersey}? Say the color first`); continue; }
-        teams[team] && (sg.team = team);
+      if (r.events.length === 0) {
+        const who = r.jersey.said ? `“${r.jersey.said}”` : `${sg.team !== null ? tname(sg.team) + ' ' : ''}#${r.jersey.v}`;
+        err(`Heard ${who} but no stat`);
+        continue;
       }
-      const tn = teams[team].color || teams[team].name;
-      if (r.events.length === 0) { res.errors.push(`Heard ${tn} #${r.jersey} but no stat`); continue; }
       for (const ev of r.events) {
         const a = ACT[ev.act];
         if (!a) continue;
-        if (r.miss && a.type === 'PTS') { res.notes.push(`${tn} #${ev.num} missed shot (not counted)`); continue; }
-        const isNew = !(teams[team].players || []).some((p) => p.num === ev.num);
-        res.events.push(Object.assign({ team, num: ev.num, act: ev.act, isNew }, a));
+        let team = sg.team, num = ev.num;
+        if (ev.cands) {
+          // Said a player name: pick the matching player, using the team word if there was one.
+          let c = ev.cands;
+          if (sg.team !== null) { const f = c.filter((x) => x.team === sg.team); if (f.length) c = f; }
+          if (c.length !== 1) { err(`More than one player called “${ev.said}”. Add the color or number`); continue; }
+          team = c[0].team; num = c[0].num;
+        } else if (team === null) {
+          const owners = teams.map((t, i) => (t.players || []).some((p) => p.num === num) ? i : -1).filter((i) => i >= 0);
+          if (owners.length !== 1) { err(`Which team is #${num}? Say the color too`); continue; }
+          team = owners[0];
+        }
+        if (r.miss && a.type === 'PTS') { res.notes.push(`${tname(team)} #${num} missed shot (not counted)`); continue; }
+        const isNew = !(teams[team].players || []).some((p) => p.num === num);
+        res.events.push(Object.assign({ team, num, act: ev.act, isNew }, a));
       }
     }
     return res;
   }
 
-  return { parse, normalize, ACT, normNum };
+  // For the setup screen: which names can be said, and which can't (they sound like stats/numbers).
+  function voiceNames(teams) {
+    const tkws = teamKeywords(teams);
+    const pk = playerKeywords(teams, tkws);
+    return teams.map((t, ti) => (t.players || []).filter((p) => p.name).map((p) => {
+      const words = pk.filter((k) => k.cands.some((c) => c.team === ti && c.num === p.num));
+      return {
+        num: p.num, name: displayName(p.name),
+        unique: words.filter((k) => k.cands.length === 1).map((k) => k.kw),
+        shared: words.filter((k) => k.cands.length > 1).map((k) => k.kw),
+      };
+    }));
+  }
+
+  return { parse, normalize, ACT, normNum, voiceNames, displayName };
 });

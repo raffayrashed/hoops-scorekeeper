@@ -84,10 +84,54 @@ const cases = [
   ['black 44 rebound', 'B#44:REB'],
 ];
 
+// --- Word order + player names, with a named roster ---
+const named = [
+  { name: 'Ballers', color: 'white', aliases: '', players: [
+    { num: '4', name: 'Mike Jones' }, { num: '10', name: 'Jay' }, { num: '23', name: 'Chris/CP' }, { num: '3', name: 'Trey' }, { num: '7' }] },
+  { name: 'Splash Bros', color: 'blue', aliases: '', players: [
+    { num: '5', name: 'Dre' }, { num: '11', name: 'Mike' }, { num: '23', name: 'Andre Smith' }] },
+];
+cases.push(
+  // order doesn't matter
+  ['white 4 rebound', 'B#4:REB', named],
+  ['rebound 4 white', 'B#4:REB', named],
+  ['rebound white 4', 'B#4:REB', named],
+  ['4 white rebound', 'B#4:REB', named],
+  ['4 rebound white', 'B#4:REB', named],
+  ['white rebound 4', 'B#4:REB', named],
+  ['three pointer white 10', 'B#10:P3', named],
+  ['layup 23 blue', 'G#23:P2', named],
+  ['foul blue 5', 'G#5:PF', named],
+  ['blue 5 black', 'G#5:BLK', named], // block misheard as black still works
+  // player names
+  ['jay layup', 'B#10:P2', named],
+  ['rebound jay', 'B#10:REB', named],
+  ['dre three pointer', 'G#5:P3', named],
+  ['jones steal', 'B#4:STL', named],
+  ['mike jones steal', 'B#4:STL', named],
+  ['mike steal', 'ERR', named], // two Mikes
+  ['white mike steal', 'B#4:STL', named],
+  ['mike blue steal', 'G#11:STL', named],
+  ['cp assist', 'B#23:AST', named],
+  ['chris three', 'B#23:P3', named],
+  ['jay layup assist chris', 'B#10:P2, B#23:AST', named],
+  ['jay layup chris assist', 'B#10:P2, B#23:AST', named],
+  ['jay steal dre turnover', 'B#10:STL, G#5:TOV', named],
+  ['andre smith free throw', 'G#23:P1', named],
+  ['smith foul', 'G#23:PF', named],
+  ['remove jay layup', 'RM B#10:P2', named],
+  ['jays rebound', 'B#10:REB', named], // "Jay's"
+  // a name that is also a stat word ("Trey") stays a stat; use the number
+  ['white 3 trey', 'B#3:P3', named],
+  // single word from team name
+  ['splash 11 three', 'G#11:P3', named],
+  ['ballers 7 board', 'B#7:REB', named],
+);
+
 const letter = ['B', 'G'];
 let pass = 0, fail = 0;
-for (const [input, want] of cases) {
-  const r = parse(input, teams);
+for (const [input, want, roster] of cases) {
+  const r = parse(input, roster || teams);
   let got;
   if (r.events.length) got = (r.remove ? 'RM ' : '') + r.events.map((e) => `${letter[e.team]}#${e.num}:${e.act}`).join(', ');
   else if (r.undo) got = 'UNDO';

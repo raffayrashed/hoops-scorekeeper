@@ -29,7 +29,7 @@
   const teamColor = (i) => colorOf(state.teams[i]?.color);
   const periodLabel = (p) => (p <= 2 ? `H${p}` : p === 3 ? 'OT' : `OT${p - 2}`);
   const sortNums = (a, b) => (parseInt(a, 10) - parseInt(b, 10)) || a.length - b.length || a.localeCompare(b);
-  const playerName = (ti, num) => state.teams[ti]?.players.find((p) => p.num === num)?.name || '';
+  const playerName = (ti, num) => P.displayName(state.teams[ti]?.players.find((p) => p.num === num)?.name || '');
   const evText = (e) => (e.type === 'PTS' ? `+${e.pts} ${e.label}` : e.label);
 
   function ensurePlayer(ti, num) {
@@ -347,12 +347,33 @@
             <input data-f="color" list="colorList" value="${esc(t.color)}" placeholder="black"></div>
           <div><label>Team name</label><input data-f="name" value="${esc(t.name)}" placeholder="Ballers"></div>
         </div>
-        <label>Jersey numbers (with optional names). Comma or one per line</label>
-        <textarea data-f="players" placeholder="4 Mike, 10, 23 Jay, 00">${esc(t.players.map((p) => (p.name ? `${p.num} ${p.name}` : p.num)).join(', '))}</textarea>
+        <label>Players: number then name, comma or one per line. Add nicknames with a slash: <i>23 Chris/CP</i></label>
+        <textarea data-f="players" placeholder="4 Mike Jones, 10 Jay, 23 Chris/CP, 00">${esc(t.players.map((p) => (p.name ? `${p.num} ${p.name}` : p.num)).join(', '))}</textarea>
+        <div class="voicecheck" data-vc="${i}"></div>
         <label>Other words you might say for this team (optional)</label>
         <input data-f="aliases" value="${esc(t.aliases)}" placeholder="e.g. dark, home">
       </div>`).join('') + `<datalist id="colorList">${COLORS.map((c) => `<option value="${c}">`).join('')}</datalist>`;
     $('#btnStart').textContent = state.events.length ? 'Back to game' : 'Start game';
+    renderVoiceCheck();
+  }
+  // Shows, under each roster, which names you can say out loud.
+  function renderVoiceCheck() {
+    const cards = [...document.querySelectorAll('#setupTeams [data-team]')];
+    const draft = cards.map((card) => ({
+      color: card.querySelector('[data-f=color]').value, name: card.querySelector('[data-f=name]').value,
+      aliases: card.querySelector('[data-f=aliases]').value, players: parseRoster(card.querySelector('[data-f=players]').value),
+    }));
+    const info = P.voiceNames(draft);
+    cards.forEach((card, ti) => {
+      const el = card.querySelector('[data-vc]');
+      const rows = info[ti];
+      if (!rows.length) { el.innerHTML = ''; return; }
+      el.innerHTML = '🎤 You can say: ' + rows.map((r) => {
+        if (r.unique.length) return `<span class="vc-ok">${esc(r.unique.join(' / '))}</span> <small>#${esc(r.num)}</small>`;
+        if (r.shared.length) return `<span class="vc-warn" title="Another player has this name, so add the color">${esc(r.shared.join(' / '))} + color</span> <small>#${esc(r.num)}</small>`;
+        return `<span class="vc-bad" title="This name sounds like a stat or number. Add a nickname with a slash">${esc(r.name)}: number only</span> <small>#${esc(r.num)}</small>`;
+      }).join(' · ');
+    });
   }
   function parseRoster(text) {
     const seen = new Map();
@@ -551,6 +572,7 @@
       state.started = true; save(); render(); keepAwake();
     };
     $('#setupTeams').addEventListener('input', (e) => {
+      if (e.target.dataset.f) renderVoiceCheck();
       if (e.target.dataset.f === 'color') {
         const card = e.target.closest('[data-team]'); const c = e.target.value.trim();
         const col = colorOf(c);
