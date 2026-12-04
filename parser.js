@@ -316,7 +316,11 @@
           // Said a player name: pick the matching player, using the team word if there was one.
           let c = ev.cands;
           if (sg.team !== null) { const f = c.filter((x) => x.team === sg.team); if (f.length) c = f; }
-          if (c.length !== 1) { err(`More than one player called “${ev.said}”. Add the color or number`); continue; }
+          if (c.length !== 1) {
+            const who = c.map((x) => `${x.name} (${tname(x.team)} #${x.num})`).join(', ');
+            err(`Which “${ev.said}”? ${who}. Say the full name, or the color and number`);
+            continue;
+          }
           team = c[0].team; num = c[0].num;
         } else if (team === null) {
           const owners = teams.map((t, i) => (t.players || []).some((p) => p.num === num) ? i : -1).filter((i) => i >= 0);

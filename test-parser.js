@@ -128,6 +128,23 @@ cases.push(
   ['ballers 7 board', 'B#7:REB', named],
 );
 
+// Same first name: full name or last name picks the right one
+const twins = [
+  { name: 'Ballers', color: 'black', players: [{ num: '4', name: 'Mike Jones' }, { num: '8', name: 'Mike Smith' }, { num: '12', name: 'Chris Paul' }] },
+  { name: 'Splash', color: 'green', players: [{ num: '1', name: 'Chris Brown' }, { num: '9', name: 'Mike Davis' }] },
+];
+cases.push(
+  ['mike smith rebound', 'B#8:REB', twins],
+  ['rebound mike jones', 'B#4:REB', twins],
+  ['mike davis three', 'G#9:P3', twins],
+  ['smith steal', 'B#8:STL', twins],
+  ['mike rebound', 'ERR', twins],           // three Mikes, which one?
+  ['black mike rebound', 'ERR', twins],     // still two Mikes on black
+  ['green mike rebound', 'G#9:REB', twins], // only one Mike on green
+  ['chris brown layup assist chris paul', 'G#1:P2, B#12:AST', twins],
+  ['mike jones layup assist mike smith', 'B#4:P2, B#8:AST', twins],
+);
+
 const letter = ['B', 'G'];
 let pass = 0, fail = 0;
 for (const [input, want, roster] of cases) {
