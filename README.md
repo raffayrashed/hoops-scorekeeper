@@ -7,7 +7,7 @@ Voice-powered scorekeeping for rec league basketball. Call plays out loud and it
 ## Use it
 Open the GitHub Pages link on your phone (Chrome on Android, Safari on iPhone) and allow the microphone.
 
-1. **Teams:** enter each team's jersey color for the night, the team name and the players (`4 Mike Jones, 10 Jay, 23 Chris/CP`). Use a slash for nicknames. The Teams screen shows which names you can say out loud.
+1. **Teams:** enter each team's jersey color for the night, the team name, and a row per player (number + optional name; use a slash for nicknames like `Chris/CP`). Press Enter to jump to the next row. The Teams screen shows which names you can say out loud. During a game, add late arrivals in the row under each box score.
 2. **Call plays:** hold the mic button (or use hands-free mode) and say *color + number + stat* in any order ("black 4 rebound", "rebound 4 black"), or use names ("Mike layup assist Jay"). If two players share a name, add the color.
 3. **Fix things:** say "undo" / "scratch that" for the last play, or "remove black 4 steal" for an earlier one. The last 5 plays sit right under the mic with a ✕ to delete. You can also tap a player to add stats by hand, or edit any play in the full play-by-play.
 4. **Export:** copy the box score or download a CSV at the end of the night.

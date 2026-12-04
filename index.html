@@ -110,6 +110,14 @@
   .help { font-size: 14px; color: var(--muted); }
   .help code { background: var(--bg); color: var(--text); border-radius: 6px; padding: 1px 6px; }
   .help ul { padding-left: 18px; margin: 6px 0; }
+  .roster { display: flex; flex-direction: column; gap: 6px; }
+  .prow { display: flex; gap: 6px; align-items: center; }
+  .prow .pnum { width: 68px; flex: none; text-align: center; font-weight: 700; font-size: 16px; }
+  .prow .pname { flex: 1; min-width: 0; font-size: 16px; }
+  .prow .rm { flex: none; width: 44px; height: 40px; padding: 0; font-size: 16px; }
+  .addrow { margin-top: 8px; width: 100%; border-style: dashed; background: transparent; color: var(--accent); font-weight: 700; min-height: 44px; }
+  .addp { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .addp button { flex: none; min-height: 40px; }
   .voicecheck { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.6; }
   .voicecheck small { color: #5d6575; }
   .vc-ok { color: var(--ok); font-weight: 600; }

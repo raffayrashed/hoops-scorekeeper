@@ -277,6 +277,11 @@
 
   function renderBoxes(stats) {
     const cols = [['pts', 'PTS'], ['p3', '3PM'], ['ft', 'FTM'], ['REB', 'REB'], ['AST', 'AST'], ['STL', 'STL'], ['BLK', 'BLK'], ['TOV', 'TO'], ['PF', 'PF']];
+    // Keep whatever is half-typed in the add-player rows (a voice call can re-render mid-typing).
+    const keep = [...document.querySelectorAll('#boxes [data-addform]')].map((f) => ({
+      num: f.querySelector('.pnum').value, name: f.querySelector('.pname').value,
+      focus: f.contains(document.activeElement) ? document.activeElement.className : null,
+    }));
     $('#boxes').innerHTML = state.teams.map((t, i) => {
       const s = stats[i];
       const rows = [...s.players.values()].sort((a, b) => sortNums(a.num, b.num));
@@ -289,16 +294,42 @@
       };
       const body = rows.length ? rows.map((r) => `<tr data-team="${i}" data-num="${esc(r.num)}">
           <td class="pl">#${esc(r.num)}<small>${esc(playerName(i, r.num))}</small></td>${cols.map(([k]) => cell(k, r[k])).join('')}</tr>`).join('')
-        : `<tr><td colspan="${cols.length + 1}" class="empty">No players yet. Add them under Teams, or just start calling stats.</td></tr>`;
+        : `<tr><td colspan="${cols.length + 1}" class="empty">No players yet. Add them below, or just start calling stats.</td></tr>`;
       return `<div class="card" style="border-top:6px solid ${teamColor(i)}">
-        <h2><span class="dot" style="background:${teamColor(i)}"></span>${esc((t.color || '').toUpperCase())} <span style="color:var(--muted);font-weight:400">${esc(t.name)}</span>
-          <span class="sp"></span><button class="ghost" data-addplayer="${i}">+ Player</button></h2>
+        <h2><span class="dot" style="background:${teamColor(i)}"></span>${esc((t.color || '').toUpperCase())} <span style="color:var(--muted);font-weight:400">${esc(t.name)}</span></h2>
         <div class="tablewrap"><table>
           <thead><tr><th style="text-align:left">Player</th>${cols.map(([, h]) => `<th>${h}</th>`).join('')}</tr></thead>
           <tbody>${body}</tbody>
           <tfoot><tr><td class="pl">Team</td>${cols.map(([k]) => `<td class="${k === 'pts' ? 'pts' : ''}">${tot[k]}</td>`).join('')}</tr></tfoot>
-        </table></div></div>`;
+        </table></div>
+        <form class="prow addp" data-addform="${i}" autocomplete="off">
+          <input class="pnum" inputmode="numeric" placeholder="#" aria-label="Jersey number">
+          <input class="pname" placeholder="Add player: name (optional)" aria-label="Player name" enterkeyhint="done">
+          <button class="primary" type="submit">+ Add</button>
+        </form></div>`;
     }).join('');
+    document.querySelectorAll('#boxes [data-addform]').forEach((f, i) => {
+      const k = keep[i]; if (!k) return;
+      f.querySelector('.pnum').value = k.num; f.querySelector('.pname').value = k.name;
+      if (k.focus) f.querySelector('.' + k.focus.split(' ')[0])?.focus();
+    });
+  }
+
+  // Inline add-player row under each box score: number, name, Enter.
+  function addPlayerInline(form) {
+    const ti = +form.dataset.addform;
+    const numEl = form.querySelector('.pnum'), nameEl = form.querySelector('.pname');
+    const raw = numEl.value.replace(/\D/g, '');
+    if (!raw) { numEl.focus(); toast('Enter a jersey number'); return; }
+    const num = P.normNum(raw), name = nameEl.value.trim();
+    const existing = state.teams[ti].players.find((p) => p.num === num);
+    ensurePlayer(ti, num);
+    if (name) state.teams[ti].players.find((p) => p.num === num).name = name;
+    save();
+    numEl.value = ''; nameEl.value = '';
+    render();
+    document.querySelector(`#boxes [data-addform="${ti}"] .pnum`)?.focus();
+    toast(`${existing ? 'Updated' : 'Added'} ${teamLabel(ti).toUpperCase()} #${num}${name ? ' ' + P.displayName(name) : ''}`);
   }
 
   function renderLog(freshIds) {
@@ -347,8 +378,9 @@
             <input data-f="color" list="colorList" value="${esc(t.color)}" placeholder="black"></div>
           <div><label>Team name</label><input data-f="name" value="${esc(t.name)}" placeholder="Ballers"></div>
         </div>
-        <label>Players: number then name, comma or one per line. Add nicknames with a slash: <i>23 Chris/CP</i></label>
-        <textarea data-f="players" placeholder="4 Mike Jones, 10 Jay, 23 Chris/CP, 00">${esc(t.players.map((p) => (p.name ? `${p.num} ${p.name}` : p.num)).join(', '))}</textarea>
+        <label>Players <span style="opacity:.8">· name is optional · add nicknames with a slash, e.g. <i>Chris/CP</i></span></label>
+        <div class="roster" data-roster>${(t.players.length ? t.players : [{ num: '', name: '' }]).map(rosterRow).join('')}</div>
+        <button type="button" class="addrow" data-addrow>+ Add player</button>
         <div class="voicecheck" data-vc="${i}"></div>
         <label>Other words you might say for this team (optional)</label>
         <input data-f="aliases" value="${esc(t.aliases)}" placeholder="e.g. dark, home">
@@ -361,7 +393,7 @@
     const cards = [...document.querySelectorAll('#setupTeams [data-team]')];
     const draft = cards.map((card) => ({
       color: card.querySelector('[data-f=color]').value, name: card.querySelector('[data-f=name]').value,
-      aliases: card.querySelector('[data-f=aliases]').value, players: parseRoster(card.querySelector('[data-f=players]').value),
+      aliases: card.querySelector('[data-f=aliases]').value, players: readRoster(card),
     }));
     const info = P.voiceNames(draft);
     cards.forEach((card, ti) => {
@@ -375,11 +407,24 @@
       }).join(' · ');
     });
   }
-  function parseRoster(text) {
+  function rosterRow(p) {
+    return `<div class="prow">
+      <input class="pnum" inputmode="numeric" placeholder="#" value="${esc(p.num)}" aria-label="Jersey number">
+      <input class="pname" placeholder="Name (optional)" value="${esc(p.name)}" aria-label="Player name" enterkeyhint="next">
+      <button type="button" class="ghost danger rm" data-rmrow aria-label="Remove player">✕</button></div>`;
+  }
+  function addRosterRow(card) {
+    const list = card.querySelector('[data-roster]');
+    list.insertAdjacentHTML('beforeend', rosterRow({ num: '', name: '' }));
+    list.lastElementChild.querySelector('.pnum').focus();
+  }
+  function readRoster(card) {
     const seen = new Map();
-    String(text).split(/[,\n;]+/).forEach((chunk) => {
-      const m = /^\s*#?\s*(\d{1,3})\s*(.*)$/.exec(chunk);
-      if (m) seen.set(P.normNum(m[1]), { num: P.normNum(m[1]), name: m[2].trim() });
+    card.querySelectorAll('.prow').forEach((row) => {
+      const raw = row.querySelector('.pnum').value.replace(/\D/g, '');
+      if (!raw) return;
+      const num = P.normNum(raw);
+      seen.set(num, { num, name: row.querySelector('.pname').value.trim() });
     });
     return [...seen.values()].sort((a, b) => sortNums(a.num, b.num));
   }
@@ -389,7 +434,7 @@
       t.color = card.querySelector('[data-f=color]').value.trim().toLowerCase();
       t.name = card.querySelector('[data-f=name]').value.trim();
       t.aliases = card.querySelector('[data-f=aliases]').value.trim();
-      t.players = parseRoster(card.querySelector('[data-f=players]').value);
+      t.players = readRoster(card);
     });
   }
 
@@ -408,7 +453,7 @@
     openSheet(`<h3><span class="dot" style="background:${teamColor(ti)}"></span>${esc(teamLabel(ti).toUpperCase())} #${esc(num)} ${esc(name)}</h3>
       <div class="help">Tap a stat to add it.</div>
       <div class="statpad">${PAD.map((k) => `<button data-k="${k}" class="${/^P\d$/.test(k) ? 'pts' : ''}">${PAD_LABEL[k]}</button>`).join('')}</div>
-      <label>Name</label><input id="pName" value="${esc(name)}" placeholder="optional">
+      <label>Name (nicknames with a slash, e.g. Chris/CP)</label><input id="pName" value="${esc(state.teams[ti].players.find((p) => p.num === num)?.name || '')}" placeholder="optional">
       <div class="actions"><button class="primary" data-close>Done</button><button class="danger" data-remove>Remove player</button></div>`,
     (e) => {
       const k = e.target.closest('[data-k]')?.dataset.k;
@@ -430,24 +475,6 @@
       const v = $('#pName')?.value.trim() ?? '';
       if (p && p.name !== v) { p.name = v; save(); }
     }
-  }
-
-  function addPlayerSheet(ti) {
-    openSheet(`<h3><span class="dot" style="background:${teamColor(ti)}"></span>Add player to ${esc(teamLabel(ti).toUpperCase())}</h3>
-      <div class="row2"><div><label>Jersey #</label><input id="apNum" inputmode="numeric" autofocus></div>
-      <div><label>Name (optional)</label><input id="apName"></div></div>
-      <div class="actions"><button class="primary" data-ok>Add</button><button data-close>Cancel</button></div>`,
-    (e) => {
-      if (e.target.closest('[data-close]')) closeSheet();
-      if (e.target.closest('[data-ok]')) {
-        const num = P.normNum($('#apNum').value.replace(/\D/g, ''));
-        if (!num) { toast('Enter a jersey number'); return; }
-        ensurePlayer(ti, num);
-        const p = state.teams[ti].players.find((x) => x.num === num);
-        p.name = $('#apName').value.trim() || p.name;
-        save(); closeSheet(); render();
-      }
-    });
   }
 
   function editSheet(id) {
@@ -571,8 +598,27 @@
       if (c0 === c1) { toast("Both teams can't be the same color"); return; }
       state.started = true; save(); render(); keepAwake();
     };
+    $('#setupTeams').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-team]'); if (!card) return;
+      if (e.target.closest('[data-addrow]')) { addRosterRow(card); return; }
+      const rm = e.target.closest('[data-rmrow]');
+      if (rm) {
+        rm.closest('.prow').remove();
+        if (!card.querySelector('.prow')) addRosterRow(card);
+        renderVoiceCheck();
+      }
+    });
+    $('#setupTeams').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const row = e.target.closest('.prow'); if (!row) return;
+      e.preventDefault();
+      if (e.target.classList.contains('pnum')) { row.querySelector('.pname').focus(); return; }
+      // Enter on a name: go to the next row, or make a new one
+      const next = row.nextElementSibling;
+      if (next) next.querySelector('.pnum').focus(); else addRosterRow(row.closest('[data-team]'));
+    });
     $('#setupTeams').addEventListener('input', (e) => {
-      if (e.target.dataset.f) renderVoiceCheck();
+      if (e.target.dataset.f || e.target.closest('.prow')) renderVoiceCheck();
       if (e.target.dataset.f === 'color') {
         const card = e.target.closest('[data-team]'); const c = e.target.value.trim();
         const col = colorOf(c);
@@ -581,9 +627,12 @@
     });
     $('#btnExport').onclick = exportSheet;
     $('#btnNew').onclick = newGameSheet;
+    $('#boxes').addEventListener('submit', (e) => { e.preventDefault(); addPlayerInline(e.target); });
+    $('#boxes').addEventListener('keydown', (e) => {
+      // Enter in the number box jumps to the name box
+      if (e.key === 'Enter' && e.target.classList.contains('pnum') && e.target.value.trim()) { e.preventDefault(); e.target.nextElementSibling.focus(); }
+    });
     $('#boxes').addEventListener('click', (e) => {
-      const add = e.target.closest('[data-addplayer]');
-      if (add) { addPlayerSheet(+add.dataset.addplayer); return; }
       const tr = e.target.closest('tr[data-num]');
       if (tr) playerSheet(+tr.dataset.team, tr.dataset.num);
     });
