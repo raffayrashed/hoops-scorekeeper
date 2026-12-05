@@ -326,7 +326,7 @@
   }
 
   function renderBoxes(stats) {
-    const cols = [['pts', 'PTS'], ['p3', '3PM'], ['ft', 'FTM'], ['REB', 'REB'], ['AST', 'AST'], ['STL', 'STL'], ['BLK', 'BLK'], ['TOV', 'TO'], ['PF', 'PF']];
+    const cols = [['pts', 'PTS'], ['PF', 'PF'], ['p3', '3PM'], ['ft', 'FTM'], ['REB', 'REB'], ['AST', 'AST'], ['STL', 'STL'], ['BLK', 'BLK'], ['TOV', 'TO']];
     // Keep whatever is half-typed in the add-player rows (a voice call can re-render mid-typing).
     const keep = [...document.querySelectorAll('#boxes [data-addform]')].map((f) => ({
       num: f.querySelector('.pnum').value, name: f.querySelector('.pname').value,
