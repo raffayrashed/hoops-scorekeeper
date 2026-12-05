@@ -141,7 +141,7 @@
     if (best.events.length) {
       addEvents(best.events, src, best.text);
       beep(true);
-      const extra = [...best.notes, ...best.errors.map((e) => `<span class="err">⚠ ${esc(e)}</span>`)].join(' · ');
+      const extra = [...best.notes.map(esc), ...best.errors.map((e) => `<span class="err">⚠ ${esc(e)}</span>`)].join(' · ');
       feedback('ok', best.events.map(chip).join(' ') + ' <button class="inline-undo" data-undo>↶ Undo</button>', heard + (extra ? ' · ' + extra : ''));
       return;
     }

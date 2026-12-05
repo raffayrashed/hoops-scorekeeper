@@ -152,6 +152,85 @@
     return s;
   }
 
+  // ---- Fuzzy name matching ---------------------------------------------
+  // Speech engines spell names their own way ("Chowdhury" for "Chaudhry",
+  // "Morsi" for "Mourcy"). Words nobody recognised get compared by sound.
+
+  // Rough sound key: consonant skeleton with look-alike spellings merged.
+  function soundKey(w) {
+    let s = w.toLowerCase().replace(/[^a-z]/g, '');
+    if (!s) return '';
+    s = s.replace(/^kn/, 'n').replace(/^wr/, 'r').replace(/^ps/, 's')
+      .replace(/ph/g, 'f').replace(/gh/g, 'g').replace(/(sch|sh|ch|tch)/g, 'X').replace(/th/g, '0')
+      .replace(/dg/g, 'j').replace(/ck/g, 'k').replace(/q/g, 'k').replace(/x/g, 'ks')
+      .replace(/c(?=[eiy])/g, 's').replace(/c/g, 'k').replace(/z/g, 's').replace(/v/g, 'f')
+      .replace(/([^aeiou])h/g, '$1').replace(/^h(?=[aeiou])/, ''); // dh->d, kh->k, silent h
+    const first = /^[aeiouy]/.test(s) ? 'A' : s[0];
+    const rest = s.slice(1).replace(/[aeiouyhw]/g, '').replace(/(.)\1+/g, '$1');
+    return (first + rest).replace(/^(.)\1+/, '$1');
+  }
+  function editDist(a, b) {
+    const m = a.length, n = b.length;
+    let prev = Array.from({ length: n + 1 }, (_, j) => j);
+    for (let i = 1; i <= m; i++) {
+      const cur = [i];
+      for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[n];
+  }
+  const sim = (a, b) => 1 - editDist(a, b) / Math.max(a.length, b.length, 1);
+  // How much "heard" sounds like the roster word "kw" (0 = not at all).
+  function nameScore(heard, kw) {
+    kw = kw.replace(/ /g, '');
+    if (heard.length < 3 || kw.length < 3) return 0;
+    const raw = sim(heard, kw);
+    const k1 = soundKey(heard), k2 = soundKey(kw);
+    const keySim = sim(k1, k2);
+    if (k1 === k2 && k1.length >= 2 && raw >= 0.4) return 0.9 + raw / 10;
+    if (raw >= 0.75 && keySim >= 0.5) return raw;
+    if (raw >= 0.6 && keySim >= 0.75 && k1[0] === k2[0]) return raw;
+    return 0;
+  }
+  // Everyday words that must never be mistaken for a name.
+  const COMMON = new Set(('uh um uhh umm yeah yes yep nope okay ok nice good great bad shot shots made make makes ' +
+    'got get gets with from that this what there here him his her hers she they them then than off out back again ' +
+    'just was were got bro man guy guys yo hey wow damn dang play plays ball game time timeout sub subs score ' +
+    'and but not now did does give gave take took left right home away side lane wing corner top key ' +
+    'change run runs running pass open free foul fowl fast break rain call called ref').split(' '));
+
+  // Swap unrecognised words that sound like a roster name for a PLR marker.
+  function fuzzyPlayers(s, pkws, table, notes) {
+    const w = s.split(' ').filter(Boolean);
+    const free = (x, min = 3) => x && /^[a-z]+$/.test(x) && x.length >= min && !STOP.has(x) && !COMMON.has(x) &&
+      !(x in UNITS) && !(x in TENS) && !(x in HOMO) && !/^(points?|pointers?|pts?)$/.test(x);
+    const best = (heard) => {
+      let top = 0, hits = [];
+      for (const k of pkws) {
+        const sc = nameScore(heard, k.kw);
+        if (sc > top + 1e-9) { top = sc; hits = [k]; } else if (sc > 0 && Math.abs(sc - top) < 1e-9) hits.push(k);
+      }
+      if (!hits.length) return null;
+      const cands = [];
+      hits.forEach((k) => k.cands.forEach((c) => { if (!cands.some((x) => x.team === c.team && x.num === c.num)) cands.push(c); }));
+      return { cands, kw: hits[0].kw };
+    };
+    const out = [];
+    for (let i = 0; i < w.length; i++) {
+      // Names split in two ("abu shook" for "Abushouk") first, then single words.
+      let hit = null, used = 1;
+      if (free(w[i], 2) && free(w[i + 1], 2) && (w[i] + w[i + 1]).length >= 5) { hit = best(w[i] + w[i + 1]); if (hit) used = 2; }
+      if (!hit && free(w[i], 4)) hit = best(w[i]);
+      if (!hit) { out.push(w[i]); continue; }
+      const said = w.slice(i, i + used).join(' ');
+      const idx = table.push({ kw: said, cands: hit.cands }) - 1;
+      if (hit.cands.length === 1) notes.push(`“${said}” → ${hit.cands[0].name}`);
+      out.push('PLR' + idx);
+      i += used - 1;
+    }
+    return ' ' + out.join(' ') + ' ';
+  }
+
   function applyRules(s) {
     for (const [re, rep] of RULES) s = s.replace(re, rep);
     return s;
@@ -165,7 +244,17 @@
       const nx = w[i + 1];
       let m;
       if ((m = /^TEAM(\d+)(B?)$/.exec(x))) { out.push({ k: 'team', v: +m[1], black: !!m[2] }); continue; }
-      if ((m = /^PLR(\d+)$/.exec(x))) { const p = table[+m[1]]; out.push({ k: 'num', v: p.cands[0].num, cands: p.cands, said: p.kw }); continue; }
+      if ((m = /^PLR(\d+)$/.exec(x))) {
+        const p = table[+m[1]];
+        // "Rayan Chowdhury": first + last name heard as two words -> the player both fit.
+        const last = out[out.length - 1];
+        if (last && last.cands) {
+          const both = last.cands.filter((c) => p.cands.some((d) => d.team === c.team && d.num === c.num));
+          if (both.length) { last.cands = both; last.v = both[0].num; last.said += ' ' + p.kw; continue; }
+        }
+        out.push({ k: 'num', v: p.cands[0].num, cands: p.cands, said: p.kw });
+        continue;
+      }
       if ((m = /^ACT_([A-Z0-9]+)$/.exec(x))) { out.push({ k: 'act', v: m[1] }); continue; }
       if (x === 'UNDO') { out.push({ k: 'undo' }); continue; }
       if (x === 'MISS') { out.push({ k: 'miss' }); continue; }
@@ -245,7 +334,9 @@
     const table = [];
     // Nobody's wearing black tonight? Then "black" is a misheard "block".
     if (!tkws.some((k) => k.kw === 'black')) s = s.replace(/\bblacks?\b/g, 'block');
-    s = applyRules(replacePlayers(replaceTeams(s, teams, tkws), playerKeywords(teams, tkws), table));
+    const pkws = playerKeywords(teams, tkws);
+    s = applyRules(replacePlayers(replaceTeams(s, teams, tkws), pkws, table));
+    s = fuzzyPlayers(s, pkws, table, res.notes);
     const toks = tokenize(s, table);
     res.undo = toks.filter((t) => t.k === 'undo').length;
     // "remove black 4 steal": the events found are ones to delete, not add.

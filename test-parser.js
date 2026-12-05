@@ -160,6 +160,51 @@ cases.push(
   ['ballers jay layup splash bros dre rebound', 'B#10:P2, G#5:REB', tn],
 );
 
+// Real roster: speech engines misspell names, so they're matched by sound
+const real = [
+  { name: 'HDE', color: 'pink', aliases: 'h d e', players: [
+    { num: '1', name: 'Chance Keyes' }, { num: '3', name: 'Fares Alqudwah/Faris' }, { num: '4', name: 'Arin Allen/Aaron' },
+    { num: '5', name: 'River Bahawdory' }, { num: '6', name: 'Rayan Chaudhry/Ryan' }, { num: '10', name: 'Aamir Razak/Amir' },
+    { num: '13', name: 'Eslam Mourcy/Islam' }, { num: '40', name: 'Bakri Abushouk' }] },
+  { name: 'All Da Smoke', color: 'white', aliases: 'smoke', players: [
+    { num: '1', name: 'Ibraheem Essader/Ibrahim' }, { num: '2', name: 'Mohammed Choukri/Mohamed/Muhammad' },
+    { num: '3', name: 'Zain Malik/Zane' }, { num: '4', name: 'Isaiah Grange' }, { num: '7', name: 'Wilson Fowler' },
+    { num: '9', name: 'Quintin Bethea/Quentin' }] },
+];
+cases.push(
+  ['chowdhury rebound', 'B#6:REB', real],
+  ['rayan chowdhury layup', 'B#6:P2', real],
+  ['morsi steal', 'B#13:STL', real],
+  ['mursi three', 'B#13:P3', real],
+  ['bahadori board', 'B#5:REB', real],
+  ['abu shook rebound', 'B#40:REB', real],
+  ['abushook rebound', 'B#40:REB', real],
+  ['bakary assist', 'B#40:AST', real],
+  ['al qudwa layup', 'B#3:P2', real],
+  ['fairies steal', 'B#3:STL', real],
+  ['razzaq three', 'B#10:P3', real],
+  ['amir razzaq three', 'B#10:P3', real],
+  ['chance keys rebound', 'B#1:REB', real],
+  ['essadar free throw', 'G#1:P1', real],
+  ['ibrahim essadar free throw', 'G#1:P1', real],
+  ['mohamed shukri layup', 'G#2:P2', real],
+  ['shukri layup', 'G#2:P2', real],
+  ['zane malek steal', 'G#3:STL', real],
+  ['isiah rebound', 'G#4:REB', real],
+  ['isaiah grainger block', 'G#4:BLK', real],
+  ['quinton three', 'G#9:P3', real],
+  ['quentin bethia three', 'G#9:P3', real],
+  ['wilson fowl', 'ERR', real], // name but no stat
+  ['wilson foul', 'G#7:PF', real],
+  ['arin allen rebound', 'B#4:REB', real],
+  ['aaron alan rebound', 'B#4:REB', real],
+  ['rayan layup chowdry', 'B#6:P2', real],
+  // everyday words stay out of it
+  ['pink 4 good rebound', 'B#4:REB', real],
+  ['white 9 nice shot three', 'G#9:P3', real],
+  ['white 3 made layup', 'G#3:P2', real],
+);
+
 const letter = ['B', 'G'];
 let pass = 0, fail = 0;
 for (const [input, want, roster] of cases) {
