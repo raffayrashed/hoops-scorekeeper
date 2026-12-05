@@ -182,17 +182,64 @@
     rec.onend = () => {
       listening = false;
       $('#interim').textContent = '';
-      if (wantListening) { try { rec.start(); } catch (err) { /* will retry on next press */ } }
+      if (wantListening) { try { recStart(); } catch (err) { /* will retry on next press */ } }
       updateMicUI();
     };
     return rec;
   }
+  // ---------- Noise filter ----------
+  // Newer Chrome lets speech recognition take an audio track, so we can clean the
+  // mic audio first: browser noise suppression, cut rumble and squeaks/whistles
+  // outside the voice range, then even out the volume.
+  let trackSupport = null, filterTrack = null, filterPending = null, audioCtx2 = null;
+  function filterSupported() {
+    if (trackSupport !== null) return trackSupport;
+    trackSupport = false;
+    if (!SR || !navigator.mediaDevices?.getUserMedia || !window.AudioContext) return false;
+    const t = new SR();
+    try { t.start('x'); t.abort(); } catch (e) { trackSupport = e instanceof TypeError; }
+    return trackSupport;
+  }
+  function getFilterTrack() {
+    if (filterTrack && filterTrack.readyState === 'live') return Promise.resolve(filterTrack);
+    if (filterPending) return filterPending;
+    filterPending = navigator.mediaDevices.getUserMedia({
+      audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true, channelCount: 1 },
+    }).then((stream) => {
+      audioCtx2 = audioCtx2 || new AudioContext();
+      audioCtx2.resume();
+      const src = audioCtx2.createMediaStreamSource(stream);
+      const hp = audioCtx2.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 180; hp.Q.value = 0.7; // floor rumble, bouncing balls
+      const lp = audioCtx2.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3800; lp.Q.value = 0.7;  // sneaker squeaks, whistles
+      const comp = audioCtx2.createDynamicsCompressor();
+      comp.threshold.value = -35; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.2;
+      const gain = audioCtx2.createGain(); gain.gain.value = 1.6;
+      const dest = audioCtx2.createMediaStreamDestination();
+      src.connect(hp).connect(lp).connect(comp).connect(gain).connect(dest);
+      filterTrack = dest.stream.getAudioTracks()[0];
+      return filterTrack;
+    }).finally(() => { filterPending = null; });
+    return filterPending;
+  }
+  const useFilter = () => state.settings.filter !== false && filterSupported();
+  function recStart() {
+    if (!useFilter()) { rec.start(); return; }
+    audioCtx2?.resume();
+    getFilterTrack().then((track) => {
+      if (wantListening && !listening) { try { rec.start(track); } catch (e) { /* already starting */ } }
+    }).catch(() => {
+      trackSupport = false; // mic refused or failed: plain mode
+      if (wantListening && !listening) { try { rec.start(); } catch (e) { /* ignore */ } }
+      renderMode();
+    });
+  }
+
   function startListening() {
     if (!SR) return;
     clearTimeout(stopTimer);
     ensureRec();
     wantListening = true;
-    if (!listening) { try { rec.start(); } catch (e) { /* already starting */ } }
+    if (!listening) { try { recStart(); } catch (e) { /* already starting */ } }
     updateMicUI();
   }
   function stopListening(delay = 0) {
@@ -246,6 +293,9 @@
   function renderMode() {
     document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === state.settings.mode));
     $('#btnSound').textContent = state.settings.beep ? '🔔 Beeps on' : '🔕 Beeps off';
+    const fb = $('#btnFilter');
+    if (trackSupport === false) { fb.textContent = '🎧 Filter n/a'; fb.title = "This browser can't filter speech audio"; }
+    else fb.textContent = state.settings.filter !== false ? '🎧 Noise filter on' : '🎧 Noise filter off';
     updateMicUI();
   }
 
@@ -578,7 +628,12 @@
       const removed = undoLast(1);
       if (removed.length) feedback('ok', `↶ Undid: ${removed.map(chip).join(' ')}`, ''); else toast('Nothing to undo');
     };
-    $('#btnSound').onclick = () => { state.settings.beep = !state.settings.beep; save(); renderMode(); if (state.settings.beep) beep(true); };
+    $('#btnFilter').onclick = () => {
+      if (!filterSupported()) { renderMode(); feedback('bad', '<span class="err">Noise filter not available</span>', 'This browser can\'t send cleaned-up audio to speech recognition. Use Chrome on Android or a computer, or a headset mic.'); return; }
+      stopListening();
+      state.settings.filter = state.settings.filter === false; save(); renderMode();
+    };
+    $('#btnSound').onclick =() => { state.settings.beep = !state.settings.beep; save(); renderMode(); if (state.settings.beep) beep(true); };
     $('#btnPeriod').onclick = () => {
       openSheet(`<h3>Which half?</h3><div class="statpad">${[1, 2, 3, 4, 5].map((p) => `<button data-p="${p}" class="${p === state.period ? 'pts' : ''}">${periodLabel(p)}</button>`).join('')}</div>
         <div class="help" style="margin-top:10px">New plays get tagged with this. Team fouls reset each half.</div>`,
