@@ -106,7 +106,10 @@
   }
   let toastT;
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800); }
-  const chip = (e) => `<span class="chip"><span class="dot" style="background:${teamColor(e.team)}"></span>${esc(teamLabel(e.team).toUpperCase())} #${esc(e.num)} · ${esc(evText(e))}${e.isNew ? ' <span class="newtag">new player</span>' : ''}</span>`;
+  // "HDE Rayan Chaudhry #6" (team name, falls back to color when there's no name)
+  const whoHtml = (e) => { const t = state.teams[e.team] || {}; const n = playerName(e.team, e.num);
+    return `<b>${esc(t.name || teamLabel(e.team).toUpperCase())}</b> ${n ? esc(n) + ' ' : ''}<b>#${esc(e.num)}</b>`; };
+  const chip = (e) => `<span class="chip"><span class="dot" style="background:${teamColor(e.team)}"></span>${whoHtml(e)} · ${esc(evText(e))}${e.isNew ? ' <span class="newtag">new player</span>' : ''}</span>`;
 
   // ---------- Command handling (voice + typed) ----------
   function handleUtterance(alts, src) {
@@ -392,10 +395,9 @@
     const fresh = new Set(freshIds);
     log.innerHTML = state.events.slice().reverse().map((e) => {
       const time = new Date(e.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      const name = playerName(e.team, e.num);
       return `<li class="${fresh.has(e.id) ? 'fresh' : ''}">
         <span class="dot" style="background:${teamColor(e.team)}"></span>
-        <div class="what"><b>${esc(teamLabel(e.team).toUpperCase())} #${esc(e.num)}</b>${name ? ' ' + esc(name) : ''} · ${esc(evText(e))}
+        <div class="what">${whoHtml(e)} · ${esc(evText(e))}
           <small>${periodLabel(e.period)} · ${time} · ${e.src === 'voice' ? '🎤 “' + esc(e.heard) + '”' : e.src === 'typed' ? '⌨ “' + esc(e.heard) + '”' : 'manual'}</small></div>
         <button data-edit="${e.id}">Edit</button>
         <button class="danger" data-del="${e.id}" title="Delete">✕</button></li>`;
@@ -410,7 +412,7 @@
     el.innerHTML = `<div class="recent-head">Recent plays <a href="#logCard" class="seeall">See all ${state.events.length} ↓</a></div>` +
       last.map((e) => `<div class="recent-row ${fresh.has(e.id) ? 'fresh' : ''}">
         <span class="dot" style="background:${teamColor(e.team)}"></span>
-        <span class="what"><b>${esc(teamLabel(e.team).toUpperCase())} #${esc(e.num)}</b> ${esc(evText(e))}</span>
+        <span class="what">${whoHtml(e)} · ${esc(evText(e))}</span>
         <button data-edit="${e.id}">Edit</button>
         <button class="danger del" data-del="${e.id}" aria-label="Delete this play">✕</button></div>`).join('');
   }
