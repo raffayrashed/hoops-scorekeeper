@@ -179,6 +179,12 @@
     };
     rec.onerror = (e) => {
       if (e.error === 'no-speech' || e.error === 'aborted') return;
+      if (boostActive && e.error !== 'not-allowed') {
+        // On-device mode failed: drop back to normal mode and keep listening.
+        boostBroken = true; boostActive = false; renderMode();
+        feedback('bad', '<span class="err">Name boost unavailable right now</span>', `Using normal voice mode (${esc(e.error)}).`);
+        return;
+      }
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
         wantListening = false;
         feedback('bad', '<span class="err">Microphone is blocked</span>', 'Allow mic access for this page in your browser settings, then try again.');
@@ -229,7 +235,54 @@
     return filterPending;
   }
   const useFilter = () => state.settings.filter !== false && filterSupported();
+
+  // ---------- Name boost (on-device speech + phrase list) ----------
+  // Chrome can run speech recognition on the device and favor a list of phrases
+  // (tonight's names, team words, stat words). Needs a one-time model download per device.
+  const BOOST_LANG = { langs: ['en-US'], processLocally: true };
+  let odStatus = 'unknown', boostActive = false, boostBroken = false;
+  const boostSupported = () => !!(SR && SR.available && SR.install && window.SpeechRecognitionPhrase && 'phrases' in SR.prototype);
+  async function checkOnDevice() {
+    if (!boostSupported()) { odStatus = 'unsupported'; renderMode(); return; }
+    try { odStatus = await SR.available(BOOST_LANG); } catch (e) { odStatus = 'unavailable'; }
+    renderMode();
+  }
+  const useBoost = () => state.settings.boost !== false && odStatus === 'available' && !boostBroken;
+  function configureRec() {
+    if (!('processLocally' in rec)) return;
+    boostActive = useBoost();
+    try {
+      rec.processLocally = boostActive;
+      rec.phrases = boostActive ? P.boostPhrases(state.teams).map((p) => new SpeechRecognitionPhrase(p.phrase, p.boost)) : [];
+    } catch (e) { boostActive = false; try { rec.processLocally = false; rec.phrases = []; } catch (e2) { /* ignore */ } }
+  }
+  async function boostClick() {
+    if (odStatus === 'unknown') await checkOnDevice();
+    if (odStatus === 'unsupported' || odStatus === 'unavailable') {
+      feedback('bad', '<span class="err">Name boost not available on this device</span>', 'It needs a recent Chrome on a computer or Android. Voice still works normally, and names are still matched by sound.');
+      return;
+    }
+    if (odStatus === 'downloadable' || odStatus === 'downloading') {
+      stopListening();
+      odStatus = 'downloading'; renderMode();
+      feedback('', 'Downloading the speech model…', 'One time on this device. Keep this page open; it usually takes a minute or two.');
+      let ok = false;
+      try { ok = await SR.install(BOOST_LANG); } catch (e) { ok = false; }
+      await checkOnDevice();
+      if (ok && odStatus === 'available') {
+        state.settings.boost = true; boostBroken = false; save(); renderMode();
+        feedback('ok', '🎯 Name boost is on', "Speech now runs on this device and favors tonight's names and stat words. Works without internet too.");
+      } else feedback('bad', '<span class="err">Download did not finish</span>', 'Check the internet connection and tap 🎯 Name boost to try again.');
+      return;
+    }
+    stopListening();
+    boostBroken = false;
+    state.settings.boost = state.settings.boost === false; save(); renderMode();
+    toast(state.settings.boost !== false ? 'Name boost ON' : 'Name boost OFF');
+  }
+
   function recStart() {
+    configureRec();
     if (!useFilter()) { rec.start(); return; }
     audioCtx2?.resume();
     getFilterTrack().then((track) => {
@@ -307,6 +360,15 @@
     toggle($('#btnSound'), state.settings.beep ? '🔔 Beeps' : '🔕 Beeps', state.settings.beep);
     const fNa = trackSupport === false;
     toggle($('#btnFilter'), '🎧 Noise filter', state.settings.filter !== false, fNa);
+    const bb = $('#btnBoost');
+    if (odStatus === 'downloadable' || odStatus === 'downloading') {
+      bb.classList.remove('is-on'); bb.classList.add('is-off');
+      bb.innerHTML = `🎯 Name boost<span class="pill get">${odStatus === 'downloading' ? '…' : 'GET'}</span>`;
+      bb.title = 'Tap to download the speech model (one time on this device)';
+    } else {
+      toggle(bb, '🎯 Name boost', state.settings.boost !== false && !boostBroken, !(odStatus === 'available'));
+      bb.title = odStatus === 'available' ? "Favors tonight's names and stat words. Tap to switch." : 'Not available on this device';
+    }
     $('#btnFilter').title = fNa ? "This browser can't filter speech audio" : 'Cleans up gym noise before speech recognition. Tap to switch.';
     updateMicUI();
   }
@@ -900,6 +962,7 @@
       const removed = undoLast(1);
       if (removed.length) feedback('ok', `↶ Undid: ${removed.map(chip).join(' ')}`, ''); else toast('Nothing to undo');
     };
+    $('#btnBoost').onclick = boostClick;
     $('#btnFilter').onclick = () => {
       if (!filterSupported()) { renderMode(); feedback('bad', '<span class="err">Noise filter not available</span>', 'This browser can\'t send cleaned-up audio to speech recognition. Use Chrome on Android or a computer, or a headset mic.'); return; }
       stopListening();
@@ -983,6 +1046,7 @@
 
   wire();
   renderMode();
+  checkOnDevice();
   renderCloud();
   render();
   keepAwake();

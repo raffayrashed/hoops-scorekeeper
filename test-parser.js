@@ -194,11 +194,20 @@ cases.push(
   ['isaiah grainger block', 'G#4:BLK', real],
   ['quinton three', 'G#9:P3', real],
   ['quentin bethia three', 'G#9:P3', real],
-  ['wilson fowl', 'ERR', real], // name but no stat
+  ['wilson fowl', 'G#7:PF', real], // fowl -> foul
   ['wilson foul', 'G#7:PF', real],
   ['arin allen rebound', 'B#4:REB', real],
   ['aaron alan rebound', 'B#4:REB', real],
   ['rayan layup chowdry', 'B#6:P2', real],
+  // misheard stat and team words snap to the closest known word
+  ['pink 4 asist', 'B#4:AST', real],
+  ['pink 4 re bound', 'B#4:REB', real],
+  ['white 9 rebounce', 'G#9:REB', real],
+  ['white 9 turn over', 'G#9:TOV', real],
+  ['pinc 4 steal', 'B#4:STL', real],
+  ['smoak 9 three', 'G#9:P3', real],
+  ['white 9 blocked shot', 'G#9:BLK', real],
+  ['white 2 technicle', 'G#2:TECH', real],
   // everyday words stay out of it
   ['pink 4 good rebound', 'B#4:REB', real],
   ['white 9 nice shot three', 'G#9:P3', real],

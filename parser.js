@@ -197,20 +197,35 @@
     'got get gets with from that this what there here him his her hers she they them then than off out back again ' +
     'just was were got bro man guy guys yo hey wow damn dang play plays ball game time timeout sub subs score ' +
     'and but not now did does give gave take took left right home away side lane wing corner top key ' +
-    'change run runs running pass open free foul fowl fast break rain call called ref').split(' '));
+    'change run runs running pass open free fast break rain call called ref').split(' '));
 
-  // Swap unrecognised words that sound like a roster name for a PLR marker.
-  function fuzzyPlayers(s, pkws, table, notes) {
+  // The words this app listens for. Anything the speech engine heard that isn't
+  // a known word gets snapped to whichever of these it sounds most like.
+  const STAT_VOCAB = [
+    ['rebound', 'REB'], ['board', 'REB'], ['assist', 'AST'], ['steal', 'STL'], ['block', 'BLK'],
+    ['turnover', 'TOV'], ['travel', 'TOV'], ['traveling', 'TOV'], ['foul', 'PF'], ['charge', 'PF'], ['technical', 'TECH'],
+    ['layup', 'P2'], ['jumper', 'P2'], ['bucket', 'P2'], ['dunk', 'P2'], ['floater', 'P2'], ['trey', 'P3'],
+  ].map(([kw, act]) => ({ kw, act }));
+  const VOCAB_WORDS = STAT_VOCAB.map((v) => v.kw);
+
+  // Swap unrecognised words for the closest-sounding player, stat or team word.
+  function fuzzyPlayers(s, pkws, table, notes, tkws = []) {
+    const teamVocab = tkws.filter((k) => !/ /.test(k.kw) && k.kw.length >= 4).map((k) => ({ kw: k.kw, team: k.i }))
+      .concat(tkws.filter((k) => / /.test(k.kw)).map((k) => ({ kw: k.kw.replace(/ /g, ''), team: k.i, label: k.kw })));
+    const vocab = pkws.concat(STAT_VOCAB, teamVocab);
     const w = s.split(' ').filter(Boolean);
     const free = (x, min = 3) => x && /^[a-z]+$/.test(x) && x.length >= min && !STOP.has(x) && !COMMON.has(x) &&
       !(x in UNITS) && !(x in TENS) && !(x in HOMO) && !/^(points?|pointers?|pts?)$/.test(x);
     const best = (heard) => {
       let top = 0, hits = [];
-      for (const k of pkws) {
+      for (const k of vocab) {
         const sc = nameScore(heard, k.kw);
         if (sc > top + 1e-9) { top = sc; hits = [k]; } else if (sc > 0 && Math.abs(sc - top) < 1e-9) hits.push(k);
       }
       if (!hits.length) return null;
+      if (hits[0].act) return { act: hits[0].act, kw: hits[0].kw };
+      if (hits[0].team !== undefined) return { team: hits[0].team, kw: hits[0].label || hits[0].kw };
+      hits = hits.filter((k) => k.cands);
       const cands = [];
       hits.forEach((k) => k.cands.forEach((c) => { if (!cands.some((x) => x.team === c.team && x.num === c.num)) cands.push(c); }));
       return { cands, kw: hits[0].kw };
@@ -223,10 +238,12 @@
       if (!hit && free(w[i], 4)) hit = best(w[i]);
       if (!hit) { out.push(w[i]); continue; }
       const said = w.slice(i, i + used).join(' ');
+      i += used - 1;
+      if (hit.act) { notes.push(`“${said}” → ${hit.kw}`); out.push('ACT_' + hit.act); continue; }
+      if (hit.team !== undefined) { notes.push(`“${said}” → ${hit.kw}`); out.push('TEAM' + hit.team); continue; }
       const idx = table.push({ kw: said, cands: hit.cands }) - 1;
       if (hit.cands.length === 1) notes.push(`“${said}” → ${hit.cands[0].name}`);
       out.push('PLR' + idx);
-      i += used - 1;
     }
     return ' ' + out.join(' ') + ' ';
   }
@@ -336,7 +353,7 @@
     if (!tkws.some((k) => k.kw === 'black')) s = s.replace(/\bblacks?\b/g, 'block');
     const pkws = playerKeywords(teams, tkws);
     s = applyRules(replacePlayers(replaceTeams(s, teams, tkws), pkws, table));
-    s = fuzzyPlayers(s, pkws, table, res.notes);
+    s = fuzzyPlayers(s, pkws, table, res.notes, tkws);
     const toks = tokenize(s, table);
     res.undo = toks.filter((t) => t.k === 'undo').length;
     // "remove black 4 steal": the events found are ones to delete, not add.
@@ -440,5 +457,22 @@
     }));
   }
 
-  return { parse, normalize, ACT, normNum, voiceNames, displayName };
+  // Words and names to boost in the speech engine (on-device Chrome only).
+  function boostPhrases(teams) {
+    const out = new Map();
+    const add = (p, b) => { p = String(p || '').trim(); if (p && (!out.has(p) || out.get(p) < b)) out.set(p, b); };
+    teams.forEach((t) => {
+      add(t.color, 6); add(t.name, 6);
+      String(t.aliases || '').split(/[,\n]/).forEach((a) => add(a, 4));
+      (t.players || []).forEach((p) => String(p.name || '').split('/').forEach((n) => {
+        add(n, 7); n.trim().split(/\s+/).forEach((w) => { if (w.length >= 3) add(w, 6); });
+      }));
+    });
+    ['three pointer', 'free throw', 'layup', 'rebound', 'offensive rebound', 'assist', 'steal', 'block', 'turnover',
+      'travel', 'foul', 'technical foul', 'charge', 'jumper', 'dunk', 'and one', 'missed', 'scratch that', 'undo', 'remove']
+      .forEach((w) => add(w, 4));
+    return [...out].map(([phrase, boost]) => ({ phrase, boost }));
+  }
+
+  return { parse, normalize, ACT, normNum, voiceNames, displayName, boostPhrases };
 });
