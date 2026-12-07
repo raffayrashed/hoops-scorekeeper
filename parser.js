@@ -347,6 +347,7 @@
     const res = { text: String(text || '').trim(), events: [], errors: [], notes: [], undo: 0, remove: false };
     let s = normalize(text);
     if (!s) { res.errors.push('Nothing heard'); return res; }
+    s = collapseRepeats(s);
     if (looksLikeNoise(s)) { res.errors.push('That sounded like noise, not a call. Nothing recorded'); return res; }
     const tkws = teamKeywords(teams);
     const table = [];
@@ -464,26 +465,29 @@
     const w = s.split(' ').filter((x) => x.length >= 3 && !(x in UNITS) && !(x in TENS));
     const count = {};
     for (const x of w) if ((count[x] = (count[x] || 0) + 1) >= 3) return true;
-    for (let i = 1; i < w.length; i++) if (w[i] === w[i - 1]) return true;
     return s.split(' ').length > 22;
   }
+  // "muhammad muhammad muhammad foul" -> "muhammad foul" (a boosted name stuck on repeat).
+  // Number words are left alone so "zero zero" still means 00.
+  function collapseRepeats(s) {
+    return s.split(' ').filter((x, i, a) => i === 0 || x !== a[i - 1] || x in UNITS || x in TENS || /^\d+$/.test(x)).join(' ');
+  }
 
-  // Words and names to boost in the speech engine (on-device Chrome only).
-  // Keep boosts gentle: strong boosts make the model "hear" names in plain noise.
+  // Phrases to boost in the speech engine (on-device Chrome only).
+  // Tested: boosting every spelling variant ("Mohammed", "Mohamed", "Muhammad") at
+  // strength 2+ makes the model loop ("Muhammad Muhammad Muhammad…"). Boosting each
+  // player's real roster name once, at 1.5, spells names right with no looping.
+  const BOOST = 1.5;
   function boostPhrases(teams) {
-    const out = new Map();
-    const add = (p, b) => { p = String(p || '').trim(); if (p && (!out.has(p) || out.get(p) < b)) out.set(p, b); };
+    const out = new Map(); // lowercased -> phrase
+    const add = (p) => { p = String(p || '').trim(); if (p && !out.has(p.toLowerCase())) out.set(p.toLowerCase(), p); };
     teams.forEach((t) => {
-      add(t.color, 2); add(t.name, 2);
-      String(t.aliases || '').split(/[,\n]/).forEach((a) => add(a, 1.5));
-      (t.players || []).forEach((p) => String(p.name || '').split('/').forEach((n) => {
-        add(n, 2.5); n.trim().split(/\s+/).forEach((w) => { if (w.length >= 3) add(w, 2); });
-      }));
+      add(t.color); add(t.name);
+      (t.players || []).forEach((p) => add(displayName(p.name)));
     });
-    ['three pointer', 'free throw', 'layup', 'rebound', 'offensive rebound', 'assist', 'steal', 'block', 'turnover',
-      'travel', 'foul', 'technical foul', 'charge', 'jumper', 'dunk', 'and one', 'missed', 'scratch that', 'undo', 'remove']
-      .forEach((w) => add(w, 1.5));
-    return [...out].map(([phrase, boost]) => ({ phrase, boost }));
+    ['three pointer', 'free throw', 'layup', 'rebound', 'assist', 'steal', 'block', 'turnover', 'foul', 'technical foul']
+      .forEach(add);
+    return [...out.values()].map((phrase) => ({ phrase, boost: BOOST }));
   }
 
   return { parse, normalize, ACT, normNum, voiceNames, displayName, boostPhrases };

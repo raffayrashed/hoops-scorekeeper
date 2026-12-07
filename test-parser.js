@@ -210,7 +210,8 @@ cases.push(
   ['white 2 technicle', 'G#2:TECH', real],
   // noise turned into repeated names is thrown out
   ['Aaron Allen Allen Aaron Aaron and Ryan and Aaron Allen Allen Allen Ryan Ryan rebound', 'ERR', real],
-  ['ryan ryan rebound', 'ERR', real],
+  ['ryan ryan rebound', 'B#6:REB', real], // stuck-on-repeat name collapses
+  ['muhammad muhammad muhammad muhammad foul', 'G#2:PF', real],
   // everyday words stay out of it
   ['pink 4 good rebound', 'B#4:REB', real],
   ['white 9 nice shot three', 'G#9:P3', real],

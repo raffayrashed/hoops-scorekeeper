@@ -175,6 +175,8 @@
         if (r.isFinal) handleUtterance(Array.from(r, (a) => a.transcript), 'voice');
         else interim += r[0].transcript;
       }
+      // Safety net: never show a word stuck on repeat ("Muhammad Muhammad Muhammad").
+      interim = interim.replace(/\b([A-Za-z']+)(\s+\1\b)+/gi, '$1');
       $('#interim').textContent = interim ? `…${interim}` : '';
     };
     rec.onerror = (e) => {
