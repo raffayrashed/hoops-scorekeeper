@@ -168,7 +168,7 @@ const real = [
     { num: '13', name: 'Eslam Mourcy/Islam' }, { num: '40', name: 'Bakri Abushouk' }] },
   { name: 'All Da Smoke', color: 'white', aliases: 'smoke', players: [
     { num: '1', name: 'Ibraheem Essader/Ibrahim' }, { num: '2', name: 'Mohammed Choukri/Mohamed/Muhammad' },
-    { num: '3', name: 'Zain Malik/Zane' }, { num: '4', name: 'Isaiah Grange' }, { num: '7', name: 'Wilson Fowler' },
+    { num: '3', name: 'Zain Malik/Zane' }, { num: '4', name: 'Isaiah Granger' }, { num: '7', name: 'Wilson Fowler' },
     { num: '9', name: 'Quintin Bethea/Quentin' }] },
 ];
 cases.push(
