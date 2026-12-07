@@ -427,6 +427,10 @@
     $('#setupTeams').innerHTML = state.teams.map((t, i) => `
       <div class="card setup-team" style="--tc:${teamColor(i)}" data-team="${i}">
         <h2><span class="dot" style="background:${teamColor(i)}"></span>Team ${i + 1}</h2>
+        ${LEAGUE ? `<select data-league aria-label="Load a league team" style="margin-bottom:4px">
+          <option value="">📋 Load a ${esc(LEAGUE.name)} team…</option>
+          ${LEAGUE.teams.map((lt, k) => `<option value="${k}" ${lt.name === t.name ? 'selected' : ''}>${esc(lt.name)}</option>`).join('')}
+        </select>` : ''}
         <div class="row2">
           <div><label>Jersey color tonight (what you'll say)</label>
             <input data-f="color" list="colorList" value="${esc(t.color)}" placeholder="black"></div>
@@ -482,6 +486,39 @@
     });
     return [...seen.values()].sort((a, b) => sortNums(a.num, b.num));
   }
+  // ---------- League rosters (league.js) ----------
+  const LEAGUE = window.HOOPS_LEAGUE || null;
+  const NUM_KEY = 'hoops-numbers-v1';
+  const keyOf = (s) => P.normalize(P.displayName(s));
+  function loadNums() { try { return JSON.parse(localStorage.getItem(NUM_KEY)) || {}; } catch (e) { return {}; } }
+  // Jersey numbers used last time, per league team and player, so they fill in next game.
+  function rememberNums() {
+    if (!LEAGUE) return;
+    const all = loadNums();
+    state.teams.forEach((t) => {
+      if (!LEAGUE.teams.some((lt) => lt.name === t.name)) return;
+      const m = all[keyOf(t.name)] = all[keyOf(t.name)] || {};
+      t.players.forEach((p) => { if (p.name) m[keyOf(p.name)] = p.num; });
+    });
+    try { localStorage.setItem(NUM_KEY, JSON.stringify(all)); } catch (e) { /* ignore */ }
+  }
+  function loadLeagueTeam(card, k) {
+    const lt = LEAGUE.teams[k];
+    const saved = loadNums()[keyOf(lt.name)] || {};
+    const known = {};
+    Object.entries(lt.nums || {}).forEach(([n, v]) => (known[keyOf(n)] = v));
+    const rows = lt.players.map((name) => ({ name, num: saved[keyOf(name)] ?? known[keyOf(name)] ?? '' }));
+    rows.sort((a, b) => (!a.num - !b.num) || (a.num && b.num ? sortNums(a.num, b.num) : 0));
+    card.querySelector('[data-f=name]').value = lt.name;
+    card.querySelector('[data-f=aliases]').value = lt.aliases || '';
+    card.querySelector('[data-roster]').innerHTML = rows.map(rosterRow).join('');
+    renderVoiceCheck();
+    const missing = rows.filter((r) => !r.num).length;
+    toast(missing ? `${lt.name} loaded. Add numbers for tonight's players (no number = not playing)` : `${lt.name} loaded`);
+    const first = [...card.querySelectorAll('.pnum')].find((x) => !x.value);
+    if (first) first.focus();
+  }
+
   function readSetup() {
     document.querySelectorAll('#setupTeams [data-team]').forEach((card) => {
       const t = state.teams[+card.dataset.team];
@@ -876,6 +913,7 @@
     $('#btnSetup').onclick = () => { if (state.started) { stopListening(); state.started = false; render(); } };
     $('#btnStart').onclick = () => {
       readSetup();
+      rememberNums();
       const c0 = state.teams[0].color, c1 = state.teams[1].color;
       if (!c0 || !c1) { toast('Enter both jersey colors'); return; }
       if (c0 === c1) { toast("Both teams can't be the same color"); return; }
@@ -890,6 +928,10 @@
         if (!card.querySelector('.prow')) addRosterRow(card);
         renderVoiceCheck();
       }
+    });
+    $('#setupTeams').addEventListener('change', (e) => {
+      const sel = e.target.closest('[data-league]');
+      if (sel && sel.value !== '') loadLeagueTeam(sel.closest('[data-team]'), +sel.value);
     });
     $('#setupTeams').addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
