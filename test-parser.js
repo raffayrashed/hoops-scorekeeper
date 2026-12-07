@@ -208,6 +208,9 @@ cases.push(
   ['smoak 9 three', 'G#9:P3', real],
   ['white 9 blocked shot', 'G#9:BLK', real],
   ['white 2 technicle', 'G#2:TECH', real],
+  // noise turned into repeated names is thrown out
+  ['Aaron Allen Allen Aaron Aaron and Ryan and Aaron Allen Allen Allen Ryan Ryan rebound', 'ERR', real],
+  ['ryan ryan rebound', 'ERR', real],
   // everyday words stay out of it
   ['pink 4 good rebound', 'B#4:REB', real],
   ['white 9 nice shot three', 'G#9:P3', real],
