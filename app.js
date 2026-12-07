@@ -20,7 +20,10 @@
   let state = load() || defaultState();
   let storageOk = true;
   function load() { try { return JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) { return null; } }
-  function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) { storageOk = false; } }
+  function save() {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) { storageOk = false; }
+    if (typeof backupSoon === 'function') backupSoon();
+  }
 
   const teamLabel = (i) => { const t = state.teams[i]; return t ? (t.color || t.name || `Team ${i + 1}`) : '?'; };
   // Very dark colors get lifted so they're visible on the dark background.
@@ -56,6 +59,7 @@
 
   // ---------- Events ----------
   function addEvents(list, src, heard) {
+    ensureGameId();
     const group = state.nextGroup++;
     const ids = [];
     for (const ev of list) {
@@ -601,18 +605,242 @@
   }
 
   function newGameSheet() {
+    const where = backupReady() ? 'It goes to <b>Past games</b> and gets a final backup to GitHub.' : 'It goes to <b>Past games</b> on this device.';
     openSheet(`<h3>Start a new game?</h3>
-      <div class="help">This clears the current score and stats. Export the box score first if you want to keep it.</div>
+      <div class="help">${state.events.length ? 'This game is saved first. ' + where : 'The current game has no plays yet.'}</div>
       <div class="actions" style="flex-direction:column">
         <button class="primary" data-keep>New game, keep these teams and rosters</button>
         <button data-fresh>New game, new teams</button>
+        <button data-past>Past games</button>
         <button data-close>Cancel</button></div>`,
     (e) => {
       if (e.target.closest('[data-close]')) closeSheet();
-      if (e.target.closest('[data-keep]')) { state.events = []; state.period = 1; save(); closeSheet(); render(); feedback('', '', 'New game started.'); }
-      if (e.target.closest('[data-fresh]')) { const s = state.settings; state = defaultState(); state.settings = s; save(); closeSheet(); render(); }
+      if (e.target.closest('[data-past]')) pastGamesSheet();
+      if (e.target.closest('[data-keep]')) {
+        finishGame();
+        state.events = []; state.period = 1; state.gameId = null; state.gameStarted = null;
+        save(); closeSheet(); render(); feedback('', '', 'New game started.');
+      }
+      if (e.target.closest('[data-fresh]')) { finishGame(); const s = state.settings; state = defaultState(); state.settings = s; save(); closeSheet(); render(); }
     });
   }
+
+  // ---------- Game history (on this device) ----------
+  const HIST_KEY = 'hoops-history-v1';
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  function ensureGameId() {
+    if (!state.gameId) { state.gameId = Date.now().toString(36); state.gameStarted = new Date().toISOString(); }
+  }
+  const snapshot = () => ({ gameId: state.gameId, gameStarted: state.gameStarted, period: state.period, teams: clone(state.teams), events: clone(state.events) });
+  function loadHistory() { try { return JSON.parse(localStorage.getItem(HIST_KEY)) || []; } catch (e) { return []; } }
+  function archive(game) {
+    if (!game.events.length) return;
+    const h = loadHistory().filter((g) => g.gameId !== game.gameId);
+    h.unshift(Object.assign(game, { savedAt: new Date().toISOString() }));
+    try { localStorage.setItem(HIST_KEY, JSON.stringify(h.slice(0, 60))); } catch (e) { toast("Couldn't save to Past games (storage full)"); }
+  }
+  // End of a game: keep it locally and push one last backup.
+  function finishGame() {
+    if (!state.events.length) return;
+    ensureGameId();
+    const g = snapshot();
+    archive(clone(g));
+    if (backupReady()) { clearTimeout(bk.timer); bk.timer = null; backupGame(g, true); }
+  }
+  // Run fn with a saved game loaded in place of the live one (for scores / CSV).
+  function withGame(g, fn) {
+    const live = state;
+    state = Object.assign({}, live, { teams: g.teams, events: g.events, period: g.period });
+    try { return fn(); } finally { state = live; }
+  }
+  function gameTitle(g) {
+    return g.teams.map((t, i) => `${(t.color || '').toUpperCase()}${t.name ? ' ' + t.name : ''}`).join(' vs ');
+  }
+  function pastGamesSheet() {
+    const h = loadHistory();
+    const rows = h.map((g, k) => {
+      const sc = withGame(g, computeStats);
+      const d = new Date(g.gameStarted || g.savedAt);
+      return `<div class="recent-row" style="padding:8px">
+        <div class="what"><b>${sc[0].score} – ${sc[1].score}</b> · ${esc(gameTitle(g))}<br><small style="color:var(--muted)">${esc(d.toLocaleDateString())} ${esc(d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))} · ${g.events.length} plays</small></div>
+        <button data-open="${k}">Open</button><button data-gcsv="${k}">CSV</button></div>`;
+    }).join('');
+    openSheet(`<h3>Past games</h3>
+      <div class="help">Saved on this device when you start a new game.${backupReady() ? ' Also backed up to GitHub.' : ''} <b>Open</b> loads a game back in to view or fix it.</div>
+      <div style="margin-top:10px">${rows || '<div class="empty">No past games yet.</div>'}</div>
+      <div class="actions"><button data-close>Close</button></div>`,
+    (e) => {
+      if (e.target.closest('[data-close]')) closeSheet();
+      const o = e.target.closest('[data-open]');
+      if (o) {
+        const g = h[+o.dataset.open];
+        finishGame();
+        const ids = g.events.map((x) => x.id), groups = g.events.map((x) => x.group);
+        Object.assign(state, clone({ teams: g.teams, events: g.events, period: g.period, gameId: g.gameId, gameStarted: g.gameStarted }),
+          { started: true, nextId: Math.max(0, ...ids) + 1, nextGroup: Math.max(0, ...groups) + 1 });
+        save(); closeSheet(); render(); toast('Game loaded');
+      }
+      const c = e.target.closest('[data-gcsv]');
+      if (c) { const g = h[+c.dataset.gcsv]; downloadFile(withGame(g, boxScoreCSV), `boxscore-${(g.gameStarted || '').slice(0, 10)}-${g.teams.map((t) => t.color).join('-vs-')}.csv`, 'text/csv'); }
+    });
+  }
+  function downloadFile(text, name, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  // ---------- Backup to GitHub ----------
+  // Each game is one JSON file on the repo's "game-data" branch (a separate branch
+  // so backups don't rebuild the website). Saves ~30s after changes during a game.
+  const BK_KEY = 'hoops-backup-v1';
+  const bk = { cfg: null, timer: null, busy: false, again: false, status: 'off', at: null, msg: '', sha: {} };
+  try { bk.cfg = JSON.parse(localStorage.getItem(BK_KEY)); } catch (e) { /* none */ }
+  bk.cfg = Object.assign({ repo: 'raffayrashed/hoops-scorekeeper', branch: 'game-data', token: '', auto: true }, bk.cfg || {});
+  const backupReady = () => !!(bk.cfg.token && bk.cfg.repo && bk.cfg.branch);
+  function saveBackupCfg() { try { localStorage.setItem(BK_KEY, JSON.stringify(bk.cfg)); } catch (e) { /* ignore */ } }
+
+  function backupSoon() {
+    if (!backupReady() || !bk.cfg.auto || !state.started || !state.events.length) return;
+    if (bk.status !== 'fail') setBk('pending');
+    if (!bk.timer) bk.timer = setTimeout(() => { bk.timer = null; backupNow(); }, 30000);
+  }
+  function backupNow() {
+    if (!backupReady() || !state.events.length) return Promise.resolve(false);
+    clearTimeout(bk.timer); bk.timer = null;
+    ensureGameId();
+    return backupGame(snapshot(), false);
+  }
+  const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'team';
+  function gamePath(g) {
+    const d = new Date(g.gameStarted || Date.now());
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return `games/${day}_${g.teams.map((t) => slug(t.name || t.color)).join('-vs-')}_${g.gameId}.json`;
+  }
+  function gameJSON(g, final) {
+    const stats = withGame(g, computeStats);
+    const box = [];
+    g.teams.forEach((t, i) => [...stats[i].players.values()].sort((a, b) => sortNums(a.num, b.num)).forEach((r) =>
+      box.push({ team: t.name, color: t.color, num: r.num, name: P.displayName(t.players.find((p) => p.num === r.num)?.name || ''),
+        pts: r.pts, fg2: r.p2, fg3: r.p3, ft: r.ft, reb: r.REB, ast: r.AST, stl: r.STL, blk: r.BLK, to: r.TOV, pf: r.PF })));
+    return JSON.stringify({
+      app: 'hoops-scorekeeper', final, savedAt: new Date().toISOString(), gameStarted: g.gameStarted, period: g.period,
+      score: g.teams.map((t, i) => ({ team: t.name, color: t.color, points: stats[i].score })),
+      box, teams: g.teams, events: g.events,
+    }, null, 1);
+  }
+  function b64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  function gh(path, opts = {}) {
+    return fetch(`https://api.github.com/repos/${bk.cfg.repo}/${path}`, Object.assign({}, opts, {
+      headers: { Authorization: `Bearer ${bk.cfg.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+    }));
+  }
+  async function putFile(path, content, message) {
+    const url = `contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (bk.sha[path] === undefined) {
+        const r = await gh(`${url}?ref=${encodeURIComponent(bk.cfg.branch)}`);
+        if (r.ok) bk.sha[path] = (await r.json()).sha;
+        else if (r.status === 404) bk.sha[path] = null;
+        else throw httpErr(r.status);
+      }
+      const body = { message, content: b64(content), branch: bk.cfg.branch };
+      if (bk.sha[path]) body.sha = bk.sha[path];
+      const r = await gh(url, { method: 'PUT', body: JSON.stringify(body) });
+      if (r.ok) { bk.sha[path] = (await r.json()).content.sha; return; }
+      if ((r.status === 409 || r.status === 422) && attempt === 0) { delete bk.sha[path]; continue; } // file changed elsewhere: refetch
+      throw httpErr(r.status, r.status === 422 || r.status === 404 ? await r.text() : '');
+    }
+  }
+  function httpErr(status, text = '') {
+    let m = `GitHub error ${status}`;
+    if (status === 401) m = 'GitHub key is wrong or expired';
+    else if (status === 403 || status === 404) m = /branch/i.test(text) ? `Branch "${bk.cfg.branch}" not found` : "GitHub key can't write to this repo";
+    else if (status === 422 && /branch/i.test(text)) m = `Branch "${bk.cfg.branch}" not found`;
+    const e = new Error(m); e.status = status; return e;
+  }
+  async function backupGame(g, final) {
+    if (bk.busy) { bk.again = true; return false; }
+    bk.busy = true; setBk('saving');
+    try {
+      const sc = withGame(g, computeStats);
+      await putFile(gamePath(g), gameJSON(g, final),
+        `${final ? 'Final' : 'Backup'}: ${gameTitle(g)} ${sc[0].score}-${sc[1].score}`);
+      bk.at = new Date(); setBk('ok');
+      return true;
+    } catch (e) {
+      bk.msg = e.status ? e.message : 'No internet. Will retry';
+      setBk('fail');
+      if (!e.status && state.started) bk.timer = bk.timer || setTimeout(() => { bk.timer = null; backupNow(); }, 30000);
+      return false;
+    } finally {
+      bk.busy = false;
+      if (bk.again) { bk.again = false; backupSoon(); }
+    }
+  }
+  function setBk(s) { bk.status = s; renderCloud(); }
+  function renderCloud() {
+    const b = $('#btnCloud'); if (!b) return;
+    const t = bk.at ? bk.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    if (!backupReady()) { b.textContent = '☁️ Backup'; b.title = 'Set up backup to GitHub'; }
+    else if (bk.status === 'saving') b.textContent = '☁️ Saving…';
+    else if (bk.status === 'fail') { b.textContent = '⚠️ Backup'; b.title = bk.msg; }
+    else if (bk.status === 'pending') b.textContent = '☁️ …';
+    else b.textContent = t ? `☁️ ${t}` : '☁️ On';
+    b.classList.toggle('bad', bk.status === 'fail');
+  }
+  function backupSheet() {
+    const c = bk.cfg;
+    const status = !backupReady() ? 'Not set up on this device.'
+      : bk.status === 'fail' ? `<span class="err">⚠ ${esc(bk.msg)}</span>`
+      : bk.at ? `Last backup ${esc(bk.at.toLocaleTimeString())}.` : 'Set up. Backs up during the game.';
+    const newKey = `https://github.com/settings/personal-access-tokens/new`;
+    openSheet(`<h3>☁️ Backup to GitHub</h3>
+      <div class="help">${status}<br>Each game is saved as a file in <code>games/</code> on the <code>${esc(c.branch)}</code> branch of <code>${esc(c.repo)}</code>, about every 30 seconds while you play, and once more when you start a new game.</div>
+      <label>GitHub key for this device</label>
+      <input id="bkToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" value="${esc(c.token)}">
+      <details class="help" style="margin-top:8px"><summary>How to get a key (2 minutes, once per device)</summary>
+        <ol style="padding-left:18px;margin:6px 0">
+          <li>Open <a href="${newKey}" target="_blank" rel="noopener" style="color:var(--accent)">GitHub → new fine-grained token</a></li>
+          <li>Name it (e.g. "scorekeeper laptop"), pick an expiration</li>
+          <li>Repository access → <b>Only select repositories</b> → <b>${esc(c.repo.split('/')[1] || c.repo)}</b></li>
+          <li>Permissions → Repository → <b>Contents: Read and write</b></li>
+          <li>Generate, copy it, paste it above</li>
+        </ol>That key can only change files in this one repo. On a borrowed laptop, tap <b>Remove key</b> when you're done.</details>
+      <label style="display:flex;gap:8px;align-items:center"><input id="bkAuto" type="checkbox" style="width:auto" ${c.auto ? 'checked' : ''}> Back up automatically during games</label>
+      <details class="help"><summary>Repo and branch</summary>
+        <div class="row2"><div><label>Repo</label><input id="bkRepo" value="${esc(c.repo)}"></div><div><label>Branch</label><input id="bkBranch" value="${esc(c.branch)}"></div></div></details>
+      <div class="actions"><button class="primary" data-bksave>Save and back up now</button><button data-close>Close</button>${c.token ? '<button class="danger" data-bkforget>Remove key</button>' : ''}</div>
+      <div id="bkResult" class="help" style="margin-top:8px"></div>`,
+    async (e) => {
+      if (e.target.closest('[data-close]')) closeSheet();
+      if (e.target.closest('[data-bkforget]')) { c.token = ''; saveBackupCfg(); setBk('off'); closeSheet(); toast('Key removed from this device'); }
+      if (e.target.closest('[data-bksave]')) {
+        c.token = $('#bkToken').value.trim(); c.auto = $('#bkAuto').checked;
+        c.repo = $('#bkRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '') || c.repo;
+        c.branch = $('#bkBranch').value.trim() || 'game-data';
+        bk.sha = {}; saveBackupCfg();
+        const out = $('#bkResult');
+        if (!c.token) { out.innerHTML = '<span class="err">Paste a key first</span>'; renderCloud(); return; }
+        out.textContent = 'Checking…';
+        let ok;
+        if (state.events.length) ok = await backupNow();
+        else {
+          try { await putFile('connected.json', JSON.stringify({ checkedAt: new Date().toISOString() }), 'Backup check'); bk.at = new Date(); setBk('ok'); ok = true; }
+          catch (err) { bk.msg = err.status ? err.message : 'No internet'; setBk('fail'); ok = false; }
+        }
+        out.innerHTML = ok ? '<span class="vc-ok">✓ Connected. Backups are on.</span>' : `<span class="err">✗ ${esc(bk.msg)}</span>`;
+      }
+    });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden && bk.timer) backupNow(); });
 
   // ---------- Wake lock (keep the phone screen on during a game) ----------
   let wakeLock = null;
@@ -651,7 +879,7 @@
       const c0 = state.teams[0].color, c1 = state.teams[1].color;
       if (!c0 || !c1) { toast('Enter both jersey colors'); return; }
       if (c0 === c1) { toast("Both teams can't be the same color"); return; }
-      state.started = true; save(); render(); keepAwake();
+      ensureGameId(); state.started = true; save(); render(); keepAwake();
     };
     $('#setupTeams').addEventListener('click', (e) => {
       const card = e.target.closest('[data-team]'); if (!card) return;
@@ -682,6 +910,7 @@
     });
     $('#btnExport').onclick = exportSheet;
     $('#btnNew').onclick = newGameSheet;
+    $('#btnCloud').onclick = backupSheet;
     $('#boxes').addEventListener('submit', (e) => { e.preventDefault(); addPlayerInline(e.target); });
     $('#boxes').addEventListener('keydown', (e) => {
       // Enter in the number box jumps to the name box
@@ -704,6 +933,7 @@
 
   wire();
   renderMode();
+  renderCloud();
   render();
   keepAwake();
   save();

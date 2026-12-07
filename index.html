@@ -25,6 +25,9 @@
   .topbar { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
   .topbar h1 { font-size: 18px; margin: 0; flex: 1; letter-spacing: .3px; }
   .topbar h1 span { color: var(--accent); }
+  .topbar button { padding: 8px 9px; white-space: nowrap; }
+  #btnCloud.bad { color: var(--warn); border-color: var(--warn); }
+  @media (max-width: 520px) { .topbar h1 { font-size: 0; } .topbar h1::before { content: '🏀'; font-size: 20px; } .topbar { gap: 4px; } .topbar button { font-size: 14px; } }
   .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(255,255,255,.35); vertical-align: middle; flex: none; }
 
   /* Scoreboard */
@@ -146,6 +149,7 @@
     <button id="btnSetup" class="ghost">Teams</button>
     <button id="btnExport" class="ghost">Export</button>
     <button id="btnNew" class="ghost">New game</button>
+    <button id="btnCloud" class="ghost">☁️ Backup</button>
   </div>
 
   <!-- SETUP -->
@@ -218,7 +222,7 @@
 <div class="sheet-bg" id="sheetBg" hidden><div class="sheet" id="sheet"></div></div>
 <div id="toast"></div>
 
-<script src="parser.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="parser.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
