@@ -641,12 +641,26 @@
     const ev = state.events.find((e) => e.id === id); if (!ev) return;
     const types = ['P1', 'P2', 'P3', 'REB', 'AST', 'STL', 'BLK', 'TOV', 'PF', 'TECH'];
     const periods = [...new Set([1, 2, 3, state.period, ev.period])].sort((a, b) => a - b);
+    const curAct = ev.act || (ev.type === 'PTS' ? 'P' + ev.pts : ev.type);
+    const teamName = (i) => state.teams[i].name || teamLabel(i).toUpperCase();
+    // Player dropdown for a team: "#6 Rayan Chaudhry", plus a choice for typing any number.
+    const playerOpts = (ti, num) => {
+      const list = state.teams[ti].players.slice().sort((a, b) => sortNums(a.num, b.num));
+      const onRoster = list.some((p) => p.num === num);
+      return list.map((p) => `<option value="${esc(p.num)}" ${p.num === num ? 'selected' : ''}>#${esc(p.num)}${p.name ? ' ' + esc(P.displayName(p.name)) : ''}</option>`).join('') +
+        `<option value="" ${onRoster ? '' : 'selected'}>Other (type the number) →</option>`;
+    };
     openSheet(`<h3>Edit play</h3>
       ${ev.heard ? `<div class="help">Heard: “${esc(ev.heard)}”</div>` : ''}
       <div class="row2">
-        <div><label>Team</label><select id="edTeam">${state.teams.map((t, i) => `<option value="${i}" ${i === ev.team ? 'selected' : ''}>${esc(teamLabel(i))}</option>`).join('')}</select></div>
-        <div><label>Jersey #</label><input id="edNum" inputmode="numeric" value="${esc(ev.num)}"></div>
-        <div><label>Stat</label><select id="edAct">${types.map((k) => `<option value="${k}" ${k === ev.act ? 'selected' : ''}>${PAD_LABEL[k]}</option>`).join('')}</select></div>
+        <div><label>Team</label><select id="edTeam">${state.teams.map((t, i) => `<option value="${i}" ${i === ev.team ? 'selected' : ''}>${esc(teamName(i))}</option>`).join('')}</select></div>
+        <div><label>Stat</label><select id="edAct">${types.map((k) => `<option value="${k}" ${k === curAct ? 'selected' : ''}>${esc(evText(ACT[k]))}</option>`).join('')}</select></div>
+      </div>
+      <div class="row2" style="grid-template-columns: 1fr 110px">
+        <div><label>Player</label><select id="edPlayer">${playerOpts(ev.team, ev.num)}</select></div>
+        <div><label>or Jersey #</label><input id="edNum" inputmode="numeric" value="${esc(ev.num)}"></div>
+      </div>
+      <div class="row2">
         <div><label>Half</label><select id="edPer">${periods.map((p) => `<option value="${p}" ${p === ev.period ? 'selected' : ''}>${periodLabel(p)}</option>`).join('')}</select></div>
       </div>
       <div class="actions"><button class="primary" data-ok>Save</button><button data-close>Cancel</button><button class="danger" data-del>Delete</button></div>`,
@@ -659,10 +673,19 @@
         const act = $('#edAct').value;
         Object.assign(ev, ACT[act], { act, team: +$('#edTeam').value, num, period: +$('#edPer').value });
         if (ev.type !== 'PTS') delete ev.pts;
+        if (act !== 'TECH') delete ev.tech;
         ensurePlayer(ev.team, num);
         save(); closeSheet(); render([id]);
       }
     });
+    // Keep the player dropdown and the number box in step.
+    const sel = $('#edPlayer'), numIn = $('#edNum');
+    $('#edTeam').onchange = () => { sel.innerHTML = playerOpts(+$('#edTeam').value, P.normNum(numIn.value.replace(/\D/g, '') || 'x')); if (!sel.value) numIn.value = ''; };
+    sel.onchange = () => { if (sel.value) numIn.value = sel.value; else { numIn.value = ''; numIn.focus(); } };
+    numIn.oninput = () => {
+      const n = P.normNum(numIn.value.replace(/\D/g, '') || 'x');
+      sel.value = [...sel.options].some((o) => o.value === n) ? n : '';
+    };
   }
 
   // ---------- Export ----------
