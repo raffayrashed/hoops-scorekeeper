@@ -299,10 +299,15 @@
   }
   function renderMode() {
     document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === state.settings.mode));
-    $('#btnSound').textContent = state.settings.beep ? '🔔 Beeps on' : '🔕 Beeps off';
-    const fb = $('#btnFilter');
-    if (trackSupport === false) { fb.textContent = '🎧 Filter n/a'; fb.title = "This browser can't filter speech audio"; }
-    else fb.textContent = state.settings.filter !== false ? '🎧 Noise filter on' : '🎧 Noise filter off';
+    // On/off switches: green with an ON pill when on, dimmed with OFF when off.
+    const toggle = (el, label, on, na) => {
+      el.classList.toggle('is-on', !!on && !na); el.classList.toggle('is-off', !on || !!na);
+      el.innerHTML = `${label}<span class="pill">${na ? 'N/A' : on ? 'ON' : 'OFF'}</span>`;
+    };
+    toggle($('#btnSound'), state.settings.beep ? '🔔 Beeps' : '🔕 Beeps', state.settings.beep);
+    const fNa = trackSupport === false;
+    toggle($('#btnFilter'), '🎧 Noise filter', state.settings.filter !== false, fNa);
+    $('#btnFilter').title = fNa ? "This browser can't filter speech audio" : 'Cleans up gym noise before speech recognition. Tap to switch.';
     updateMicUI();
   }
 
@@ -899,6 +904,7 @@
       if (!filterSupported()) { renderMode(); feedback('bad', '<span class="err">Noise filter not available</span>', 'This browser can\'t send cleaned-up audio to speech recognition. Use Chrome on Android or a computer, or a headset mic.'); return; }
       stopListening();
       state.settings.filter = state.settings.filter === false; save(); renderMode();
+      toast(state.settings.filter !== false ? 'Noise filter ON' : 'Noise filter OFF');
     };
     $('#btnSound').onclick =() => { state.settings.beep = !state.settings.beep; save(); renderMode(); if (state.settings.beep) beep(true); };
     $('#btnPeriod').onclick = () => {

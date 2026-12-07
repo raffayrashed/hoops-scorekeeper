@@ -51,6 +51,11 @@
   @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(255,92,92,.25); } }
   .mic-side { display: flex; flex-direction: column; gap: 8px; width: 120px; }
   .mic-side button { flex: 1; }
+  .mic-side button.is-on { border-color: var(--ok); color: var(--text); background: rgba(61,220,132,.12); }
+  .mic-side button.is-off { color: var(--muted); }
+  .mic-side .pill { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 6px; vertical-align: middle; }
+  .mic-side .is-on .pill { background: var(--ok); color: #0b2b18; }
+  .mic-side .is-off .pill { background: var(--line); color: var(--muted); }
   .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 10px; }
   .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; font-size: 14px; padding: 8px; }
   .seg button.on { background: var(--panel2); color: var(--accent); font-weight: 700; }
@@ -222,8 +227,8 @@
 <div class="sheet-bg" id="sheetBg" hidden><div class="sheet" id="sheet"></div></div>
 <div id="toast"></div>
 
-<script src="parser.js?v=12"></script>
-<script src="league.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="parser.js?v=13"></script>
+<script src="league.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
