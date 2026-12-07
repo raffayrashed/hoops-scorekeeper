@@ -43,30 +43,29 @@
   .period small { color: var(--muted); text-align: center; font-size: 11px; }
 
   /* Mic */
-  .mic-zone { background: var(--panel); border-radius: 14px; padding: 12px; margin-top: 10px; }
-  .mic-row { display: flex; gap: 10px; align-items: stretch; }
-  #mic { flex: 1; min-height: 84px; font-size: 20px; font-weight: 800; border-radius: 14px; background: #2a2f3a;
+  .mic-zone { background: var(--panel); border-radius: 14px; padding: 8px 10px; margin-top: 10px; }
+  .mic-row { display: flex; gap: 6px; align-items: stretch; flex-wrap: wrap; }
+  #mic { flex: 1 1 160px; min-height: 48px; font-size: 17px; font-weight: 800; border-radius: 14px; background: #2a2f3a;
          user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
   #mic.live { background: var(--bad); border-color: var(--bad); color: #fff; animation: pulse 1.2s infinite; }
   @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(255,92,92,.25); } }
-  .mic-side { display: flex; flex-direction: column; gap: 8px; width: 120px; }
-  .mic-side button { flex: 1; }
+  .mic-side { display: flex; flex-direction: row; gap: 6px; flex: 1 1 auto; flex-wrap: wrap; }
+  .mic-side button { flex: 1 1 auto; white-space: nowrap; }
   .mic-side button.is-on { border-color: var(--ok); color: var(--text); background: rgba(61,220,132,.12); }
   .mic-side button.is-off { color: var(--muted); }
   .mic-side .pill { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 6px; vertical-align: middle; }
   .mic-side .is-on .pill { background: var(--ok); color: #0b2b18; }
   .mic-side .is-off .pill { background: var(--line); color: var(--muted); }
   .mic-side .pill.get { background: var(--accent); color: #111; }
-  .mic-side { width: 140px; }
-  .mic-side button { font-size: 14px; padding: 6px 8px; }
-  .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 10px; }
-  .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; font-size: 14px; padding: 8px; }
+  .mic-side button { font-size: 13px; padding: 4px 8px; min-height: 48px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 6px; }
+  .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; font-size: 13px; padding: 4px 8px; }
   .seg button.on { background: var(--panel2); color: var(--accent); font-weight: 700; }
-  #interim { min-height: 22px; color: var(--muted); font-style: italic; margin-top: 10px; }
-  #feedback { margin-top: 6px; min-height: 48px; border-radius: 10px; padding: 10px 12px; background: var(--bg); border-left: 5px solid var(--line); }
+  #interim { min-height: 18px; color: var(--muted); font-style: italic; margin-top: 4px; font-size: 14px; }
+  #feedback { margin-top: 4px; min-height: 40px; border-radius: 10px; padding: 6px 10px; background: var(--bg); border-left: 5px solid var(--line); }
   #feedback.ok { border-left-color: var(--ok); }
   #feedback.bad { border-left-color: var(--bad); }
-  #feedback .main { font-size: 20px; font-weight: 700; }
+  #feedback .main { font-size: 17px; font-weight: 700; }
   #feedback .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
   #feedback .err { color: var(--bad); font-size: 14px; }
   .chip { display: inline-flex; align-items: center; gap: 6px; margin: 2px 8px 2px 0; }
@@ -81,7 +80,7 @@
   .recent-row button { padding: 6px 10px; font-size: 13px; min-height: 40px; }
   .recent-row .del { min-width: 48px; font-size: 18px; font-weight: 700; }
   .recent-row.fresh { animation: flash 1.2s; }
-  #cmdForm { display: flex; gap: 8px; margin-top: 10px; }
+  #cmdForm { display: flex; gap: 8px; margin-top: 6px; }
   #cmdForm button { flex: none; }
   .warnbar { background: #3a2a10; color: var(--warn); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 14px; }
 
@@ -120,7 +119,7 @@
     .game-grid #boxes .addp { margin-top: 4px; padding-top: 4px; }
     .game-grid #boxes .addp input, .game-grid #boxes .addp button { padding: 4px 8px; min-height: 30px; }
     .game-grid #boxes { gap: 8px; }
-    .game-grid #log { max-height: calc(100vh - 430px); min-height: 260px; }
+    .game-grid #log { max-height: calc(100vh - 330px); min-height: 260px; }
   }
 
   /* Log */
@@ -251,8 +250,8 @@
 <div class="sheet-bg" id="sheetBg" hidden><div class="sheet" id="sheet"></div></div>
 <div id="toast"></div>
 
-<script src="parser.js?v=17"></script>
-<script src="league.js?v=17"></script>
-<script src="app.js?v=17"></script>
+<script src="parser.js?v=18"></script>
+<script src="league.js?v=18"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>
