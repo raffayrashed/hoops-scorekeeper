@@ -105,6 +105,24 @@
   .pf5 { color: #fff; background: var(--bad); border-radius: 6px; font-weight: 800; }
   .zero { color: #4b5261; }
 
+  /* Wide screens: plays on the left, both box scores on the right */
+  .wrap:has(#game:not([hidden])) { max-width: 1800px; }
+  @media (min-width: 1000px) {
+    .game-grid { display: grid; grid-template-columns: minmax(380px, 2fr) minmax(0, 3fr); grid-template-rows: auto 1fr;
+                 grid-template-areas: "mic box" "log box"; column-gap: 12px; align-items: start; }
+    .game-grid .mic-zone { grid-area: mic; }
+    .game-grid #logCard { grid-area: log; }
+    .game-grid #boxes { grid-area: box; grid-template-columns: 1fr; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
+    .game-grid #recent { display: none; }
+    .game-grid #boxes .card { padding: 6px 10px; }
+    .game-grid #boxes .card h2 { margin: 0 4px 2px; font-size: 15px; }
+    .game-grid #boxes th, .game-grid #boxes td { padding: 3px 6px; }
+    .game-grid #boxes .addp { margin-top: 4px; padding-top: 4px; }
+    .game-grid #boxes .addp input, .game-grid #boxes .addp button { padding: 4px 8px; min-height: 30px; }
+    .game-grid #boxes { gap: 8px; }
+    .game-grid #log { max-height: calc(100vh - 430px); min-height: 260px; }
+  }
+
   /* Log */
   #log { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }
   #log li { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
@@ -193,6 +211,7 @@
       <div class="team-score" id="score1"></div>
     </div>
 
+    <div class="game-grid">
     <div class="mic-zone">
       <div id="noSpeech" class="warnbar" hidden>
         Voice isn't supported in this browser. Use Chrome (Android/PC) or Safari (iPhone). You can still type commands or tap players below.
@@ -225,14 +244,15 @@
       <h2>Play-by-play <span class="sp"></span><small style="color:var(--muted);font-weight:400;font-size:12px">tap Edit to fix anything</small></h2>
       <ol id="log"></ol>
     </div>
+    </div>
   </section>
 </div>
 
 <div class="sheet-bg" id="sheetBg" hidden><div class="sheet" id="sheet"></div></div>
 <div id="toast"></div>
 
-<script src="parser.js?v=16"></script>
-<script src="league.js?v=16"></script>
-<script src="app.js?v=16"></script>
+<script src="parser.js?v=17"></script>
+<script src="league.js?v=17"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>
