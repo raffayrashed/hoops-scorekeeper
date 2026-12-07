@@ -38,6 +38,12 @@
   .team-score .pts { font-size: 56px; font-weight: 800; line-height: 1; margin: 4px 0; font-variant-numeric: tabular-nums; }
   .team-score .tf { font-size: 13px; color: var(--muted); }
   .team-score .tf.hot { color: var(--warn); font-weight: 700; }
+  .tos { font-size: 13px; color: var(--muted); margin-top: 3px; display: flex; align-items: center; justify-content: center; gap: 4px; }
+  .tos b { color: var(--text); font-weight: 700; margin-left: 2px; }
+  .tos.none b { color: var(--bad); }
+  .to-dot { padding: 0; width: 26px; height: 26px; border-radius: 50%; font-size: 16px; line-height: 1; background: transparent; }
+  .to-dot.left { color: var(--ok); border-color: var(--ok); }
+  .to-dot.used { color: var(--muted); }
   .period { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
   .period button { font-weight: 800; min-width: 64px; }
   .period small { color: var(--muted); text-align: center; font-size: 11px; }
@@ -193,6 +199,7 @@
         <li><b>Stats:</b> rebound / board · assist / dime · steal · block · turnover / travel · foul · technical</li>
         <li><b>Combos:</b> <code>black 4 layup assist 10</code> · <code>black 4 steal green 23 rebound</code></li>
         <li><b>Fix mistakes:</b> <code>undo</code> or <code>scratch that</code> removes the last play. <code>remove black 4 steal</code> removes an earlier one. Or tap ✕ on any play under the mic.</li>
+        <li><b>Timeouts:</b> <code>pink timeout</code> or <code>timeout HDE</code>, or tap a green dot under the score (2 per team per half)</li>
         <li><b>Misses are ignored:</b> <code>black 4 missed three</code></li>
         <li>If a number is only on one team, the color is optional: <code>32 rebound</code></li>
       </ul>
@@ -250,8 +257,8 @@
 <div class="sheet-bg" id="sheetBg" hidden><div class="sheet" id="sheet"></div></div>
 <div id="toast"></div>
 
-<script src="parser.js?v=21"></script>
-<script src="league.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="parser.js?v=22"></script>
+<script src="league.js?v=22"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

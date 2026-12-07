@@ -44,6 +44,7 @@
   const RULES = [
     [/\b(scratch that|undo( that| last( one)?)?|delete (that|last|the last one)|cancel( that)?|never ?mind|take (that|it) back)\b/g, ' UNDO '],
     [/\b(remove|delete|erase|take away|take off|get rid of)\b/g, ' REMOVE '],
+    [/\b(time ?outs?)\b/g, ' TIMEOUT '],
     [/\b(missed|misses|miss|airball|air ball|airballed|bricked|brick|no good)\b/g, ' MISS '],
     [/\band (one|1|won)\b/g, ' '],
     [/\b(free ?throws?|foul shots?|freebies?|ft|charity stripe)\b/g, ' ACT_P1 '],
@@ -276,6 +277,7 @@
       if (x === 'UNDO') { out.push({ k: 'undo' }); continue; }
       if (x === 'MISS') { out.push({ k: 'miss' }); continue; }
       if (x === 'REMOVE') { out.push({ k: 'remove' }); continue; }
+      if (x === 'TIMEOUT') { out.push({ k: 'timeout' }); continue; }
       if (x === 'double' && (nx === 'zero' || nx === 'oh' || nx === 'o' || nx === '0')) { out.push({ k: 'num', v: '00' }); i++; continue; }
       if (x === 'zero' && nx === 'zero') { out.push({ k: 'num', v: '00' }); i++; continue; }
       if (/^\d+$/.test(x)) { out.push({ k: 'num', v: normNum(x) }); continue; }
@@ -344,7 +346,7 @@
    * teams: [{ name, color, aliases, players: [{num, name}] }]
    */
   function parse(text, teams) {
-    const res = { text: String(text || '').trim(), events: [], errors: [], notes: [], undo: 0, remove: false };
+    const res = { text: String(text || '').trim(), events: [], errors: [], notes: [], undo: 0, remove: false, timeouts: [] };
     let s = normalize(text);
     if (!s) { res.errors.push('Nothing heard'); return res; }
     s = collapseRepeats(s);
@@ -360,6 +362,13 @@
     res.undo = toks.filter((t) => t.k === 'undo').length;
     // "remove black 4 steal": the events found are ones to delete, not add.
     res.remove = toks.some((t) => t.k === 'remove');
+    // "pink timeout" / "timeout HDE": a team timeout, not a player stat.
+    if (toks.some((t) => t.k === 'timeout')) {
+      const ts = [...new Set(toks.filter((t) => t.k === 'team').map((t) => t.v))];
+      if (ts.length === 1) res.timeouts.push(ts[0]);
+      else res.errors.push(ts.length ? 'Which team called the timeout?' : 'Timeout for which team? Say the color or team name');
+      return res;
+    }
 
     // Split into segments at each team word.
     const segs = [];

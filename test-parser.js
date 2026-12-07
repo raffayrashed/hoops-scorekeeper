@@ -212,6 +212,12 @@ cases.push(
   ['Aaron Allen Allen Aaron Aaron and Ryan and Aaron Allen Allen Allen Ryan Ryan rebound', 'ERR', real],
   ['ryan ryan rebound', 'B#6:REB', real], // stuck-on-repeat name collapses
   ['muhammad muhammad muhammad muhammad foul', 'G#2:PF', real],
+  // timeouts
+  ['pink timeout', 'TO B', real],
+  ['timeout white', 'TO G', real],
+  ['time out all da smoke', 'TO G', real],
+  ['HDE time out', 'TO B', real],
+  ['timeout', 'ERR', real],
   // everyday words stay out of it
   ['pink 4 good rebound', 'B#4:REB', real],
   ['white 9 nice shot three', 'G#9:P3', real],
@@ -224,6 +230,7 @@ for (const [input, want, roster] of cases) {
   const r = parse(input, roster || teams);
   let got;
   if (r.events.length) got = (r.remove ? 'RM ' : '') + r.events.map((e) => `${letter[e.team]}#${e.num}:${e.act}`).join(', ');
+  else if (r.timeouts && r.timeouts.length) got = 'TO ' + letter[r.timeouts[0]];
   else if (r.undo) got = 'UNDO';
   else if (r.errors.length) got = 'ERR';
   else got = 'NONE';

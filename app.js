@@ -14,10 +14,11 @@
   const mkTeam = (name, color) => ({ name, color, aliases: '', players: [] });
   const defaultState = () => ({
     teams: [mkTeam('', 'black'), mkTeam('', 'green')],
-    events: [], period: 1, started: false, nextId: 1, nextGroup: 1,
+    events: [], timeouts: [], period: 1, started: false, nextId: 1, nextGroup: 1,
     settings: { beep: true, mode: 'ptt' },
   });
   let state = load() || defaultState();
+  state.timeouts = state.timeouts || [];
   let storageOk = true;
   function load() { try { return JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) { return null; } }
   function save() {
@@ -116,13 +117,14 @@
     alts = alts.map((a) => String(a || '').trim()).filter(Boolean);
     if (!alts.length) return;
     let best = null;
-    const score = (r) => r.events.length * 10 - r.errors.length * 5 + (r.undo ? 1 : 0);
+    const score = (r) => (r.events.length + r.timeouts.length) * 10 - r.errors.length * 5 + (r.undo ? 1 : 0);
     for (const a of alts) {
       const r = P.parse(a, state.teams);
-      if (r.events.length && !r.errors.length) { best = r; break; }
+      if ((r.events.length || r.timeouts.length) && !r.errors.length) { best = r; break; }
       if (!best || score(r) > score(best)) best = r;
     }
     const heard = `Heard: “${esc(best.text)}”`;
+    if (best.timeouts.length) { best.timeouts.forEach((ti) => callTimeout(ti, heard)); return; }
     if (best.undo && !best.events.length) {
       const removed = undoLast(best.undo);
       if (removed.length) { beep(true); feedback('ok', `↶ Undid: ${removed.map(chip).join(' ')}`, heard); }
@@ -389,6 +391,31 @@
     $('#btnPeriod').textContent = periodLabel(state.period);
   }
 
+  // ---------- Timeouts: 2 per team per half (1 in overtime) ----------
+  const toLimit = (p) => (p <= 2 ? 2 : 1);
+  const toUsed = (ti, p = state.period) => state.timeouts.filter((t) => t.team === ti && t.period === p).length;
+  function timeoutDots(ti) {
+    const lim = toLimit(state.period), left = lim - toUsed(ti);
+    const dots = Array.from({ length: lim }, (_, k) => k < left
+      ? `<button class="to-dot left" data-to-use="${ti}" title="Tap to use a timeout">●</button>`
+      : `<button class="to-dot used" data-to-back="${ti}" title="Used. Tap to give it back">○</button>`).join('');
+    return `<div class="tos ${left === 0 ? 'none' : ''}">Timeouts ${periodLabel(state.period)}: ${dots} <b>${left} left</b></div>`;
+  }
+  function callTimeout(ti, sub = '') {
+    const left = toLimit(state.period) - toUsed(ti);
+    const name = esc(state.teams[ti].name || teamLabel(ti).toUpperCase());
+    if (left <= 0) { beep(false); feedback('bad', `<span class="err">${name} has no timeouts left this half</span>`, sub); return; }
+    state.timeouts.push({ team: ti, period: state.period, ts: Date.now() });
+    save(); render(); beep(true);
+    feedback('ok', `⏱ Timeout ${name} · ${left - 1} left in ${periodLabel(state.period)}`, sub);
+  }
+  function giveBackTimeout(ti) {
+    for (let k = state.timeouts.length - 1; k >= 0; k--) {
+      const t = state.timeouts[k];
+      if (t.team === ti && t.period === state.period) { state.timeouts.splice(k, 1); save(); render(); toast('Timeout given back'); return; }
+    }
+  }
+
   function renderScores(stats) {
     [0, 1].forEach((i) => {
       const t = state.teams[i], s = stats[i];
@@ -397,7 +424,8 @@
       el.style.setProperty('--tc', teamColor(i));
       el.innerHTML = `<div class="name"><b>${esc(t.color || '')}</b> ${esc(t.name || '')}</div>
         <div class="pts">${s.score}</div>
-        <div class="tf ${tf >= 7 ? 'hot' : ''}">Team fouls ${periodLabel(state.period)}: ${tf}</div>`;
+        <div class="tf ${tf >= 7 ? 'hot' : ''}">Team fouls ${periodLabel(state.period)}: ${tf}</div>
+        ${timeoutDots(i)}`;
     });
   }
 
@@ -749,7 +777,7 @@
       if (e.target.closest('[data-past]')) pastGamesSheet();
       if (e.target.closest('[data-keep]')) {
         finishGame();
-        state.events = []; state.period = 1; state.gameId = null; state.gameStarted = null;
+        state.events = []; state.timeouts = []; state.period = 1; state.gameId = null; state.gameStarted = null;
         save(); closeSheet(); render(); feedback('', '', 'New game started.');
       }
       if (e.target.closest('[data-fresh]')) { finishGame(); const s = state.settings; state = defaultState(); state.settings = s; save(); closeSheet(); render(); }
@@ -762,7 +790,7 @@
   function ensureGameId() {
     if (!state.gameId) { state.gameId = Date.now().toString(36); state.gameStarted = new Date().toISOString(); }
   }
-  const snapshot = () => ({ gameId: state.gameId, gameStarted: state.gameStarted, period: state.period, teams: clone(state.teams), events: clone(state.events) });
+  const snapshot = () => ({ gameId: state.gameId, gameStarted: state.gameStarted, period: state.period, teams: clone(state.teams), events: clone(state.events), timeouts: clone(state.timeouts || []) });
   function loadHistory() { try { return JSON.parse(localStorage.getItem(HIST_KEY)) || []; } catch (e) { return []; } }
   function archive(game) {
     if (!game.events.length) return;
@@ -807,7 +835,7 @@
         const g = h[+o.dataset.open];
         finishGame();
         const ids = g.events.map((x) => x.id), groups = g.events.map((x) => x.group);
-        Object.assign(state, clone({ teams: g.teams, events: g.events, period: g.period, gameId: g.gameId, gameStarted: g.gameStarted }),
+        Object.assign(state, clone({ teams: g.teams, events: g.events, timeouts: g.timeouts || [], period: g.period, gameId: g.gameId, gameStarted: g.gameStarted }),
           { started: true, nextId: Math.max(0, ...ids) + 1, nextGroup: Math.max(0, ...groups) + 1 });
         save(); closeSheet(); render(); toast('Game loaded');
       }
@@ -995,6 +1023,10 @@
       toast(state.settings.filter !== false ? 'Noise filter ON' : 'Noise filter OFF');
     };
     $('#btnSound').onclick =() => { state.settings.beep = !state.settings.beep; save(); renderMode(); if (state.settings.beep) beep(true); };
+    document.querySelector('.scoreboard').addEventListener('click', (e) => {
+      const u = e.target.closest('[data-to-use]'); if (u) { callTimeout(+u.dataset.toUse); return; }
+      const b = e.target.closest('[data-to-back]'); if (b) giveBackTimeout(+b.dataset.toBack);
+    });
     $('#btnPeriod').onclick = () => {
       openSheet(`<h3>Which half?</h3><div class="statpad">${[1, 2, 3, 4, 5].map((p) => `<button data-p="${p}" class="${p === state.period ? 'pts' : ''}">${periodLabel(p)}</button>`).join('')}</div>
         <div class="help" style="margin-top:10px">New plays get tagged with this. Team fouls reset each half.</div>`,
